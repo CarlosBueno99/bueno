@@ -5,12 +5,12 @@ import { liveQuery } from '../realtime/queries'
 
 export function registerRealtimeRoutes(app: App, deps: Dependencies) {
   const { config } = deps
-  const issuer = config.realtimeProvider === 'neon' && config.neonRealtimeSecret && config.neonRealtimeDatabase
+  const issuer = config.neonRealtimeSecret && config.neonRealtimeDatabase
     ? createRealtime({ secret: config.neonRealtimeSecret, db: config.neonRealtimeDatabase }) : null
   // GET remains available during migration maintenance mode: minting a read-only
   // capability does not write data. Capabilities are never cached or logged.
   app.get('/api/live/:resource', async c => {
-    if (config.realtimeProvider !== 'neon' || !issuer || !config.neonRealtimeUrl)
+    if (!issuer || !config.neonRealtimeUrl)
       throw new HTTPException(503, { message: 'Neon Realtime is not configured' })
     if ([...new URL(c.req.url).searchParams].length)
       throw new HTTPException(422, { message: 'Live query parameters are server-controlled' })

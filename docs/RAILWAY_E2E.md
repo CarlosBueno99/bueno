@@ -1,5 +1,9 @@
 # Railway migration preview and end-to-end tests
 
+Historical Electric-era evidence below. The current application uses managed Neon
+Realtime only; the self-hosted sync resources are retired by the 2026-10-17
+release. See [current architecture and operations](NEON_REALTIME_IMPLEMENTATION.md).
+
 The evidence below describes the earlier synthetic rehearsal. On 2026-10-15 the
 preview was reconfigured for the [real Convex data import](REAL_DATA_MIGRATION.md).
 Use the separate read-only migration suite for that deployment. The synthetic

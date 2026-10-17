@@ -32,7 +32,6 @@ import { secretMatches } from './security/credentials'
 import { locationInput } from './services/locations'
 import { enqueue } from './jobs/queue'
 import { registerSpotifyRoutes } from './routes/spotify'
-import { registerSyncRoutes } from './routes/sync'
 import { registerRealtimeRoutes } from './routes/realtime'
 import { registerCsRoutes } from './routes/cs'
 import { registerYoutubeRoutes } from './routes/youtube'
@@ -69,13 +68,6 @@ export function createApp(deps: Dependencies) {
     cors({
       origin: config.origins,
       credentials: true,
-      exposeHeaders: [
-        'electric-offset',
-        'electric-handle',
-        'electric-schema',
-        'electric-cursor',
-        'electric-up-to-date',
-      ],
     }),
   )
   app.use('/api/*', bodyLimit({ maxSize: 150000 }))
@@ -447,7 +439,6 @@ export function createApp(deps: Dependencies) {
     return c.json(result.length === 1 ? result[0] : { jobs: result }, 202)
   })
   registerSpotifyRoutes(app, deps)
-  registerSyncRoutes(app, deps)
   registerRealtimeRoutes(app, deps)
   registerCsRoutes(app, deps)
   registerYoutubeRoutes(app, deps)

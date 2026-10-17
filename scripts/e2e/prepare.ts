@@ -10,6 +10,7 @@ async function main() {
   const [branchFile, envFile, fixtureFile] = process.argv.slice(2)
   if (!branchFile || !envFile || !fixtureFile) throw new Error('Usage: prepare.ts BRANCH_JSON ENV_FILE FIXTURE_JSON')
   if (!process.env.CLERK_SECRET_KEY?.startsWith('sk_test_')) throw new Error('E2E requires a Clerk development instance')
+  if (!process.env.NEON_REALTIME_URL || !process.env.NEON_REALTIME_SECRET) throw new Error('Managed Neon Realtime configuration is required')
   const branch = JSON.parse(await readFile(branchFile, 'utf8'))
   if (branch.branch?.name !== 'railway-migration-e2e') throw new Error('Use the isolated schema-only E2E branch')
   const direct = new URL(branch.connection_uris[0].connection_uri)
@@ -36,9 +37,6 @@ async function main() {
       ownerClerkId: actors.owner.subject,
       origins: ['https://web-production-10186.up.railway.app'],
       credentialKeys: keys, credentialKeyVersion: 'v1',
-      syncSigningSecret: randomBytes(32).toString('hex'),
-      electricSecret: randomBytes(32).toString('hex'),
-      electricUrl: 'http://electric.railway.internal:3000',
       locationApiKey: randomBytes(32).toString('hex'), maintenance: false,
     }
     const input = Object.fromEntries(sourceTables.map(t => [t, []])) as unknown as Snapshot
@@ -71,8 +69,9 @@ async function main() {
       VITE_CLERK_PUBLISHABLE_KEY: process.env.VITE_CLERK_PUBLISHABLE_KEY!,
       OWNER_CLERK_USER_ID: config.ownerClerkId, FRONTEND_URL: config.origins[0],
       CREDENTIAL_KEYS: JSON.stringify(keys), CREDENTIAL_KEY_VERSION: 'v1',
-      SYNC_SIGNING_SECRET: config.syncSigningSecret, ELECTRIC_SECRET: config.electricSecret,
-      ELECTRIC_URL: config.electricUrl, LOCATION_API_KEY: config.locationApiKey!,
+      NEON_REALTIME_URL: process.env.NEON_REALTIME_URL!,
+      NEON_REALTIME_SECRET: process.env.NEON_REALTIME_SECRET!,
+      NEON_REALTIME_DATABASE: 'neondb', LOCATION_API_KEY: config.locationApiKey!,
       E2E_BASE_URL: config.origins[0], E2E_FIXTURE_FILE: fixtureFile,
       E2E_BRANCH_ID: branch.branch.id, E2E_NEON_PROJECT_ID: 'snowy-heart-72101761',
       E2E_RAILWAY_PROJECT_ID: '1a7f0959-e76d-46a2-af3f-c1c13ad8f94e',

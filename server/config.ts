@@ -1,6 +1,5 @@
 import type { Keyring } from './security/credentials'
 export interface Config {
-  realtimeProvider?: 'electric' | 'neon'
   neonRealtimeUrl?: string
   neonRealtimeSecret?: string
   neonRealtimeDatabase?: string
@@ -8,9 +7,6 @@ export interface Config {
   origins: string[]
   credentialKeys: Keyring
   credentialKeyVersion: string
-  syncSigningSecret: string
-  electricUrl: string
-  electricSecret: string
   locationApiKey?: string
   locationLegacyOwnerId?: string
   spotifyClientId?: string
@@ -35,17 +31,13 @@ export function readConfig(): Config {
     throw new Error('Credential keyring configuration invalid')
   }
   return {
-    realtimeProvider: process.env.REALTIME_PROVIDER === 'neon' ? 'neon' : 'electric',
     neonRealtimeUrl: process.env.NEON_REALTIME_URL,
     neonRealtimeSecret: process.env.NEON_REALTIME_SECRET,
-    neonRealtimeDatabase: process.env.NEON_REALTIME_DATABASE,
+    neonRealtimeDatabase: process.env.NEON_REALTIME_DATABASE ?? 'neondb',
     ownerClerkId: process.env.OWNER_CLERK_USER_ID ?? '',
     origins,
     credentialKeys,
     credentialKeyVersion: process.env.CREDENTIAL_KEY_VERSION ?? 'v1',
-    syncSigningSecret: process.env.SYNC_SIGNING_SECRET ?? '',
-    electricUrl: process.env.ELECTRIC_URL ?? 'http://localhost:5133',
-    electricSecret: process.env.ELECTRIC_SECRET ?? '',
     locationApiKey: process.env.LOCATION_API_KEY,
     locationLegacyOwnerId: process.env.LOCATION_LEGACY_OWNER_ID,
     spotifyClientId: process.env.SPOTIFY_CLIENT_ID,

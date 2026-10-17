@@ -21,14 +21,14 @@ test.beforeAll(async () => {
   const prefix = `user_browser_${randomUUID().replaceAll('-', '')}`
   ;[owner, editor] = await db.insert(schema.users).values([{ clerkUserId: `${prefix}_owner`, role: 'owner' }, { clerkUserId: `${prefix}_editor`, role: 'editor' }]).returning()
   const subjects = new Set([owner.clerkUserId, editor.clerkUserId])
-  app = createApp({ db, config: { ...testConfig, origins: [origin], ownerClerkId: owner.clerkUserId, realtimeProvider: 'neon', neonRealtimeUrl: process.env.TEST_NEON_REALTIME_URL, neonRealtimeSecret: process.env.TEST_NEON_REALTIME_SECRET, neonRealtimeDatabase: 'neondb' },
+  app = createApp({ db, config: { ...testConfig, origins: [origin], ownerClerkId: owner.clerkUserId, neonRealtimeUrl: process.env.TEST_NEON_REALTIME_URL, neonRealtimeSecret: process.env.TEST_NEON_REALTIME_SECRET, neonRealtimeDatabase: 'neondb' },
     authenticate: async req => {
       const subject = req.headers.get('authorization')?.replace('Bearer ', '')
       return subject && subjects.has(subject) ? { subject, sessionId: subject } : null
     }, verifySession: async subject => subjects.has(subject),
   })
   const result = await build({ entryPoints: ['tests/e2e/entry.tsx'], bundle: true, format: 'iife', write: false, platform: 'browser', alias: { '@clerk/react': resolve('tests/e2e/clerk.tsx') },
-    define: { 'import.meta.env.VITE_API_URL': '""', 'import.meta.env.VITE_REALTIME_PROVIDER': '"neon"' }, loader: { '.css': 'empty' },
+    define: { 'import.meta.env.VITE_API_URL': '""' }, loader: { '.css': 'empty' },
   })
   bundle = result.outputFiles[0].text
 })

@@ -48,19 +48,18 @@ test('the deployed public UI and API show the real imported Steam and Spotify sn
   expect(data.ownerSpotify.topArtists.length).toBeGreaterThan(0)
   expect((await request.get('/api/location/history?target=owner')).status()).toBe(401)
   expect((await request.get('/api/settings')).status()).toBe(401)
+  expect((await request.get('/api/sync/public-steam?offset=-1')).status()).toBe(404)
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
   await expect(page.getByText(expected.games[0].name, { exact: true }).first()).toBeVisible()
   await expect(page.getByText(expected.artists[0].name, { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Loading data...', { exact: true })).toHaveCount(0)
-  if (process.env.EXPECT_NEON_REALTIME === 'true') {
-    await expect.poll(() => frames.filter(type => type === 'baseline_sync_end').length).toBeGreaterThan(0)
-    expect(errors).toEqual([])
-    expect(electricRequests).toBe(0)
-  }
+  await expect.poll(() => frames.filter(type => type === 'baseline_sync_end').length).toBeGreaterThan(0)
+  expect(errors).toEqual([])
+  expect(electricRequests).toBe(0)
 })
 
-test('the verified real owner can read imported matches, locations, and secret-free settings', async ({ page, context }) => {
+test('the verified owner can read imported data and obtain private Neon capabilities', async ({ page, context }) => {
   const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })
   const testingToken = (await clerk.testingTokens.createTestingToken()).token
   await context.route(/https:\/\/[^/]+\.clerk\.accounts\.dev\//, async route => {
@@ -77,27 +76,35 @@ test('the verified real owner can read imported matches, locations, and secret-f
     if (result.status !== 'complete') throw new Error('Owner sign-in did not complete')
     await clerk.setActive({ session: result.createdSessionId })
   }, ticket.token)
-  const read = (path: string) => page.evaluate(async path => {
-    const token = await (window as any).Clerk.session.getToken()
-    const response = await fetch(path, { headers: { authorization: `Bearer ${token}` } })
-    return { status: response.status, data: await response.json() }
-  }, path)
-  const me = await read('/api/me')
-  expect(me.status).toBe(200)
-  expect(me.data._id).toBe(expected.ownerId)
-  expect(me.data.role).toBe('owner')
-  const matches = await read('/api/cs/mine')
-  expect(matches.status).toBe(200)
-  expect(matches.data.length).toBe(expected.matches)
-  const locations = await read('/api/location/history?target=owner')
-  expect(locations.status).toBe(200)
-  expect(locations.data.length).toBe(expected.locations)
-  expect(locations.data.every((point: any) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude))).toBe(true)
-  const settings = await read('/api/settings')
-  expect(settings.status).toBe(200)
-  expect(settings.data.hasSteamApiKey).toBe(true)
-  expect(settings.data.isConnected).toBe(true)
-  expect(settings.data.steamApiKey).toBeUndefined()
-  expect(settings.data.spotifyRefreshToken).toBeUndefined()
-  await clerk.sessions.revokeSession((await page.evaluate(() => (window as any).Clerk.session.id)))
+  const sessionId = await page.evaluate(() => (window as any).Clerk.session.id)
+  try {
+    const read = (path: string) => page.evaluate(async path => {
+      const token = await (window as any).Clerk.session.getToken()
+      const response = await fetch(path, { headers: { authorization: `Bearer ${token}` } })
+      return { status: response.status, data: await response.json() }
+    }, path)
+    const me = await read('/api/me')
+    expect(me.status).toBe(200)
+    expect(me.data._id).toBe(expected.ownerId)
+    expect(me.data.role).toBe('owner')
+    const matches = await read('/api/cs/mine')
+    expect(matches.status).toBe(200)
+    expect(matches.data.length).toBe(expected.matches)
+    const locations = await read('/api/location/history?target=owner')
+    expect(locations.status).toBe(200)
+    expect(locations.data.length).toBe(expected.locations)
+    expect(locations.data.every((point: any) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude))).toBe(true)
+    const settings = await read('/api/settings')
+    expect(settings.status).toBe(200)
+    expect(settings.data.hasSteamApiKey).toBe(true)
+    expect(settings.data.isConnected).toBe(true)
+    expect(settings.data.steamApiKey).toBeUndefined()
+    expect(settings.data.spotifyRefreshToken).toBeUndefined()
+    for (const resource of ['me', 'notes', 'settings', 'locations-owner', 'matches', 'jobs', 'admin-users']) {
+      const capability = await read(`/api/live/${resource}`)
+      expect(capability.status, resource).toBe(200)
+    }
+  } finally {
+    await clerk.sessions.revokeSession(sessionId)
+  }
 })

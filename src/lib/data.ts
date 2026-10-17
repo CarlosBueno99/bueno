@@ -20,53 +20,19 @@ import type {
   YoutubeSyncStep,
 } from '../../shared/contracts'
 import { ApiError } from './api'
-const neonLive = import.meta.env.VITE_REALTIME_PROVIDER === 'neon'
-function useFeed(names: string[], key: string, enabled: boolean) {
-  const client = useQueryClient(),
-    session = useDataSession(),
-    joined = names.join(','),
-    [syncError, setSyncError] = useState(false)
-  useEffect(() => {
-    if (!enabled) return
-    const stops = joined
-      .split(',')
-      .filter(Boolean)
-      .map((name) =>
-        session.feeds.watch(
-          name,
-          () => {
-            setSyncError(false)
-            if (
-              key !== 'notes' ||
-              !client.isMutating({ mutationKey: ['notes-write'] })
-            )
-              void client.invalidateQueries(
-                { queryKey: [key] },
-                { cancelRefetch: false },
-              )
-          },
-          () => setSyncError(true),
-        ),
-      )
-    return () => stops.forEach((stop) => stop())
-  }, [joined, key, enabled, client, session.feeds])
-  return syncError
-}
 function useResource<T>(
   key: string,
   path: string,
-  feeds: string[],
   enabled = true,
   publicRead = false,
 ) {
   const session = useDataSession(),
     active =
       enabled && session.isLoaded && (publicRead || session.isAuthenticated),
-    syncError = useFeed(feeds, key, active && !neonLive),
     [live, setLive] = useState(false),
     client = useQueryClient()
   useEffect(() => {
-    if (!neonLive || !active) return
+    if (!active) return
     return session.live.watch(key, value => {
       if (key === 'notes' && client.isMutating({ mutationKey: ['notes-write'] })) return
       void client.cancelQueries({ queryKey: [key], exact: true })
@@ -75,62 +41,49 @@ function useResource<T>(
   }, [key, active, client, session.live])
   const query = useQuery<T>({
     queryKey: [key],
-    enabled: active && !(neonLive && live),
+    enabled: active && !live,
     queryFn: ({ signal }) => session.request<T>(path, undefined, signal),
-    refetchInterval: syncError || (neonLive && !live) ? 15000 : false,
+    refetchInterval: !live ? 15000 : false,
   })
-  return { ...query, data: active ? query.data : undefined, syncError }
+  return { ...query, data: active ? query.data : undefined, syncError: active && !live }
 }
 export function useMe() {
-  const { isAuthenticated } = useDataSession()
   return useResource<User | null>(
     'me',
     '/api/me',
-    isAuthenticated ? ['me'] : [],
     true,
     true,
   )
 }
 export function useDashboard() {
-  const { isAuthenticated } = useDataSession()
   return useResource<Dashboard>(
     'dashboard',
     '/api/dashboard',
-    [
-      'public-steam',
-      'public-spotify',
-      ...(isAuthenticated ? ['steam', 'spotify'] : []),
-    ],
     true,
     true,
   )
 }
 export function useSettings() {
-  return useResource<Settings>('settings', '/api/settings', [
-    'settings',
-    'spotify',
-  ])
+  return useResource<Settings>('settings', '/api/settings')
 }
 export function useNotes() {
-  return useResource<Note[]>('notes', '/api/notes', ['notes'])
+  return useResource<Note[]>('notes', '/api/notes')
 }
 export function useLocations(target: 'self' | 'owner', enabled = true) {
   return useResource<Location[]>(
     `locations-${target}`,
     `/api/location/history?target=${target}`,
-    [target === 'owner' ? 'owner-locations' : 'locations'],
     enabled,
   )
 }
 export function useMatches() {
-  return useResource<Match[]>('matches', '/api/cs/mine', ['matches'])
+  return useResource<Match[]>('matches', '/api/cs/mine')
 }
 export function useJobs() {
   const me = useMe()
   return useResource<Job[]>(
     'jobs',
     '/api/jobs',
-    ['jobs'],
     !!me.data && ['admin', 'owner'].includes(me.data.role),
   )
 }
@@ -139,7 +92,6 @@ export function useAdminUsers() {
   return useResource<User[]>(
     'admin-users',
     '/api/admin/users',
-    [],
     !!me.data && ['admin', 'owner'].includes(me.data.role),
   )
 }
@@ -163,7 +115,7 @@ export function useNowPlaying() {
   }, [])
   useEffect(
     () =>
-      session.feeds.watchPoll(`now-playing-${target}`, () =>
+      session.polls.watchPoll(`now-playing-${target}`, () =>
         client
           .fetchQuery({
             queryKey: ['now-playing', target],
@@ -172,7 +124,7 @@ export function useNowPlaying() {
           })
           .catch(() => {}),
       ),
-    [session.feeds, target, client, session.request],
+    [session.polls, target, client, session.request],
   )
   return useQuery<NowPlaying | null>({
     queryKey: key,

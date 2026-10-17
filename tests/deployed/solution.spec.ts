@@ -1,9 +1,7 @@
-import { test, expect, type Page, type BrowserContext, type APIResponse } from '@playwright/test'
+import { test, expect, type Page, type BrowserContext } from '@playwright/test'
 import { createClerkClient } from '@clerk/backend'
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { createDatabase } from '../../server/db/client'
 import { decryptCredential } from '../../server/security/credentials'
 
@@ -31,7 +29,7 @@ test.beforeAll(async () => {
   if (!check.rows[0].count) throw new Error('Synthetic migration fixture is missing')
   const deployed = await fetch(new URL('/api/dashboard', process.env.E2E_BASE_URL), { signal: AbortSignal.timeout(30000) })
   if (!deployed.ok || (await deployed.json()).ownerId !== fixture.actors.owner.id)
-    throw new Error('Deployment does not use the synthetic E2E dataset; refusing fixture mutations or service restarts')
+    throw new Error('Deployment does not use the synthetic E2E dataset; refusing fixture mutations')
   syntheticDeploymentConfirmed = true
   clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })
   testingToken = (await clerk.testingTokens.createTestingToken()).token
@@ -85,7 +83,7 @@ async function request(page: Page, path: string, method = 'GET', data?: unknown)
   }, { path, method, data })
 }
 
-test('deployed dashboard and authorized Electric feeds expose imported snapshots without private data', async ({ page, request: api }) => {
+test('deployed dashboard and Neon capabilities expose imported snapshots without private data', async ({ page, request: api }) => {
   test.setTimeout(180000)
   // Railway's first cold request may return a gateway error while the container
   // wakes. Poll bounded readiness instead of making an idle preview a flaky test.
@@ -99,60 +97,53 @@ test('deployed dashboard and authorized Electric feeds expose imported snapshots
   expect((await api.get('/api/notes')).status()).toBe(401)
   expect((await api.get('/api/settings')).status()).toBe(401)
   expect((await api.get('/api/does-not-exist')).status()).toBe(404)
-  let sync!: APIResponse
-  await expect.poll(async () => {
-    try {
-      sync = await api.get('/api/sync/public-steam?offset=-1', { timeout: 15000 })
-      return sync.status()
-    } catch { return 0 }
-  }, { timeout: 60000, intervals: [1000] }).toBe(200)
-  expect(sync.headers()['electric-handle']).toBeTruthy()
-  expect(sync.headers()['cache-control']).toContain('no-store')
-  const changes = (await sync.json()).filter((m: any) => m.value)
-  expect(changes.some((m: any) => m.value.user_id === fixture.actors.owner.id)).toBe(true)
-  for (const m of changes) expect(Object.keys(m.value).sort()).toEqual(['last_updated', 'user_id'])
+  const capability = await api.get('/api/live/dashboard')
+  expect(capability.status()).toBe(200)
+  expect(capability.headers()['cache-control']).toContain('no-store')
+  expect((await api.get('/api/live/notes')).status()).toBe(401)
+  const frames: string[] = []
+  page.on('websocket', socket => socket.on('framereceived', frame => {
+    try { frames.push(JSON.parse(String(frame.payload)).type) } catch {}
+  }))
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
   await expect(page.getByText('Loading data...', { exact: true })).toHaveCount(0)
+  await expect.poll(() => frames.includes('baseline_sync_end')).toBe(true)
 })
 
-test('real Clerk sessions and Electric notifications converge notes across two browser tabs', async ({ browser }) => {
+test('real Clerk sessions and Neon live results converge notes across two browser tabs', async ({ browser }) => {
   const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL })
   const page = await context.newPage()
   await signIn(context, page, 'editor')
   const other = await context.newPage()
-  const notifications: { id: string; operation: string }[] = []
-  other.on('response', async response => {
-    if (!response.url().includes('/api/sync/notes?') || response.status() !== 200) return
-    try {
-      const messages = await response.json()
-      for (const message of messages)
-        if (message.value?.id && message.headers?.operation)
-          notifications.push({ id: message.value.id, operation: message.headers.operation })
-    } catch {}
-  })
+  let noteReads = 0
+  const frames: string[] = []
+  other.on('request', request => { if (new URL(request.url()).pathname === '/api/notes' && request.method() === 'GET') noteReads++ })
+  other.on('websocket', socket => socket.on('framereceived', frame => {
+    try { frames.push(JSON.parse(String(frame.payload)).type) } catch {}
+  }))
   await page.goto('/editor')
   await other.goto('/editor')
   await expect(page.getByLabel('Title')).toBeVisible()
   await expect(other.getByLabel('Title')).toBeVisible()
-  const feed = await request(page, '/api/sync/notes?offset=-1')
-  expect(feed.status).toBe(200)
-  expect(JSON.stringify(feed.body)).not.toContain('Must stay private')
+  await expect(other.getByText('Must stay private', { exact: true })).toHaveCount(0)
+  await expect.poll(() => frames.includes('baseline_sync_end')).toBe(true)
+  const reads = noteReads
   const title = `Live note ${fixture.run}`
   await page.getByLabel('Title').fill(title)
-  await page.getByLabel('Content').fill('Deployed browser → Hono → Neon → Electric → second browser')
+  await page.getByLabel('Content').fill('Deployed browser → Hono → Neon Realtime → second browser')
   await page.getByLabel('Minimum access level').selectOption('editor')
   await page.getByRole('button', { name: 'Create Note', exact: true }).click()
   await expect(other.getByRole('heading', { name: title })).toBeVisible()
   const persisted = await database.pool.query('select id, user_id from private_notes where title=$1 and user_id=$2', [title, fixture.actors.editor.id])
   expect(persisted.rows).toHaveLength(1)
   runtimeNotes.push(persisted.rows[0].id)
-  await expect.poll(() => notifications.some(n => n.id === persisted.rows[0].id && n.operation === 'insert')).toBe(true)
-  const snapshot = await request(other, '/api/notes')
+  expect(noteReads).toBe(reads)
+  const snapshot = await request(page, '/api/notes')
   expect(snapshot.body.some((n: any) => n._id === persisted.rows[0].id)).toBe(true)
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(other.getByRole('heading', { name: title })).toHaveCount(0)
-  await expect.poll(() => notifications.some(n => n.id === persisted.rows[0].id && n.operation === 'delete')).toBe(true)
+  expect(noteReads).toBe(reads)
   expect((await database.pool.query('select id from private_notes where id=$1', [persisted.rows[0].id])).rows).toHaveLength(0)
   await context.close()
 })
@@ -192,7 +183,7 @@ test('credential writes are encrypted, location ingress preserves zero values, a
   const viewer = await viewerContext.newPage()
   await signIn(viewerContext, viewer, 'viewer')
   expect((await request(viewer, '/api/location/history?target=owner')).status).toBe(403)
-  expect((await request(viewer, '/api/sync/owner-locations?offset=-1')).status).toBe(403)
+  expect((await request(viewer, '/api/live/locations-owner')).status).toBe(403)
   expect((await request(viewer, '/api/notes')).body.some((r: any) => r.title === 'Imported owner-only E2E note')).toBe(false)
   expect((await request(viewer, '/api/notes', 'POST', { title: 'Denied', content: 'Denied', accessLevel: 'viewer' })).status).toBe(403)
   expect((await request(viewer, '/api/jobs', 'POST', { kind: 'steam' })).status).toBe(403)
@@ -200,25 +191,23 @@ test('credential writes are encrypted, location ingress preserves zero values, a
   await viewerContext.close()
 })
 
-test('role downgrade rejects old handles, removes privileged UI, and sign-out clears private state', async ({ browser }) => {
+test('role downgrade revokes live privileges, removes restricted UI, and sign-out clears private state', async ({ browser }) => {
   const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL })
   const page = await context.newPage()
   await signIn(context, page, 'editor')
   await page.goto('/editor')
   await expect(page.getByLabel('Title')).toBeVisible()
-  const feed = await request(page, '/api/sync/notes?offset=-1')
-  expect(feed.status).toBe(200)
+  expect((await request(page, '/api/live/notes')).status).toBe(200)
   const ownerContext = await browser.newContext({ baseURL: process.env.E2E_BASE_URL })
   const owner = await ownerContext.newPage()
   await signIn(ownerContext, owner, 'owner')
   expect((await request(owner, `/api/admin/users/${fixture.actors.editor.id}/permission`, 'PATCH', { role: 'viewer' })).status).toBe(200)
-  const handle = encodeURIComponent(feed.headers['electric-handle'])
-  const offset = encodeURIComponent(feed.headers['electric-offset'])
-  expect((await request(page, `/api/sync/notes?handle=${handle}&offset=${offset}`)).status).toBe(403)
+  expect((await request(page, '/api/live/jobs')).status).toBe(403)
   await expect(page.getByLabel('Title')).toHaveCount(0)
   await page.evaluate(async () => { await (window as any).Clerk.signOut() })
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
   expect((await request(page, '/api/notes')).status).toBe(401)
+  expect((await request(owner, `/api/admin/users/${fixture.actors.editor.id}/permission`, 'PATCH', { role: 'editor' })).status).toBe(200)
   await ownerContext.close()
   await context.close()
 })
@@ -247,56 +236,19 @@ test('Railway cron worker recovers a persisted interrupted job and finishes its 
   await context.close()
 })
 
-test('Electric preserves its persisted shape across a Railway restart and delivers subsequent writes', async ({ request: api }) => {
-  test.setTimeout(180000)
-  const project = process.env.E2E_RAILWAY_PROJECT_ID
-  const environment = process.env.E2E_RAILWAY_ENVIRONMENT_ID
-  if (project !== '1a7f0959-e76d-46a2-af3f-c1c13ad8f94e' || environment !== '1177f109-341a-4186-ad9e-7c0cf86f9742')
-    throw new Error('Restart test is restricted to the isolated Railway preview')
-  const snapshot = await api.get('/api/sync/public-steam?offset=-1')
-  expect(snapshot.status()).toBe(200)
-  const headers = snapshot.headers()
-  const upstreamHandle = (handle: string) => JSON.parse(Buffer.from(handle.split('.')[0], 'base64url').toString()).h
-  const originalHandle = upstreamHandle(headers['electric-handle'])
-  const restartAt = new Date().toISOString()
-  const railwayEnv = { ...process.env, RAILWAY_CALLER: 'skill:use-railway@1.6.1', RAILWAY_AGENT_SESSION: 'bueno-deployed-e2e' }
-  try {
-    await promisify(execFile)('railway', ['restart', '--project', project, '--environment', environment, '--service', 'electric', '--yes', '--json'], {
-      timeout: 10000, env: railwayEnv,
-    })
-  } catch (error) {
-    // Some CLI versions keep watching after submitting the restart. A timed-out
-    // watcher is not a verdict: prove a new startup, without resubmitting it.
-    if (!(error as { killed?: boolean }).killed) throw new Error('Railway restart submission failed')
-  }
-  await expect.poll(async () => {
-    try {
-      const logs = await promisify(execFile)('railway', ['logs', '--project', project, '--environment', environment, '--service', 'electric', '--since', restartAt, '--filter', 'Running Electric.Plug.Router', '--lines', '5', '--json'], {
-        timeout: 20000, env: railwayEnv,
-      })
-      return logs.stdout.includes('Running Electric.Plug.Router')
-    } catch { return false }
-  }, { timeout: 90000, intervals: [2000] }).toBe(true)
-  await expect.poll(async () => {
-    try {
-      const response = await api.get('/api/sync/public-steam?offset=-1', { timeout: 15000 })
-      return response.status() === 200 ? upstreamHandle(response.headers()['electric-handle']) : null
-    } catch { return null }
-  }, { timeout: 90000, intervals: [2000] }).toBe(originalHandle)
-  const stored = await database.pool.query('select last_updated from steam_data where user_id=$1', [fixture.actors.owner.id])
-  expect(stored.rows).toHaveLength(1)
-  const updated = new Date()
-  try {
-    await database.pool.query('update steam_data set last_updated=$1 where user_id=$2', [updated, fixture.actors.owner.id])
-    const query = new URLSearchParams({ offset: headers['electric-offset'], handle: headers['electric-handle'], live: 'true' })
-    await expect.poll(async () => {
-      const response = await api.get(`/api/sync/public-steam?${query}`, { timeout: 15000 })
-      if (response.status() !== 200) return false
-      return (await response.json()).some((message: any) =>
-        message.value?.user_id === fixture.actors.owner.id &&
-        new Date(message.value.last_updated).getTime() === updated.getTime())
-    }, { timeout: 30000, intervals: [500] }).toBe(true)
-  } finally {
-    await database.pool.query('update steam_data set last_updated=$1 where user_id=$2', [stored.rows[0].last_updated, fixture.actors.owner.id])
-  }
+test('Neon returns a fresh authorized snapshot after a browser reconnect', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL })
+  const page = await context.newPage()
+  await signIn(context, page, 'editor')
+  await page.goto('/editor')
+  const title = `Resnapshot ${randomUUID()}`
+  const inserted = await database.pool.query(
+    "insert into private_notes(user_id,title,content,access_level) values ($1,$2,'Reconnected content','editor') returning id",
+    [fixture.actors.editor.id, title],
+  )
+  runtimeNotes.push(inserted.rows[0].id)
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  await context.close()
 })

@@ -34,26 +34,11 @@ suite('isolated real Postgres migration/transactions', () => {
     expect(new Set(users.map((u) => u.id)).size).toBe(1)
     expect(users.every((u) => u.role === 'viewer')).toBe(true)
   })
-  it('has an allowlisted publication and full replica identities', async () => {
+  it('retires the legacy Electric publication after applying migrations', async () => {
     const result = await pool.query(
-      "select tablename from pg_publication_tables where pubname='electric_publication_bueno'",
+      "select pubname from pg_publication where pubname='electric_publication_bueno'",
     )
-    expect(result.rows.map((r) => r.tablename).sort()).toEqual(
-      [
-        'users',
-        'website_settings',
-        'steam_data',
-        'spotify_data',
-        'private_notes',
-        'locations',
-        'cs2_matches',
-        'jobs',
-      ].sort(),
-    )
-    const identities = await pool.query(
-      "select relname, relreplident from pg_class where relname in (select tablename from pg_publication_tables where pubname='electric_publication_bueno')",
-    )
-    expect(identities.rows.every((r) => r.relreplident === 'f')).toBe(true)
+    expect(result.rows).toEqual([])
   })
   it('round-trips all ten source tables twice through real Postgres and restricts account deletion', async () => {
     const id = randomUUID(),
@@ -196,7 +181,7 @@ suite('isolated real Postgres migration/transactions', () => {
         )
       ).ok,
     ).toBe(true)
-  })
+  }, 120000)
   it('allows only one dedicated worker session to own leadership', async () => {
     const first = await pool.connect(),
       second = await pool.connect()

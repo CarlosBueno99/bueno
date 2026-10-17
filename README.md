@@ -2,24 +2,24 @@
 
 Personal dashboard for Spotify, Steam/CS2, location history, private notes, and small utilities.
 
-React 19 + Vite + TanStack Router, Clerk authentication, Hono API, and Neon/Postgres through Drizzle. The preview uses managed Neon Realtime for live query results; the earlier Electric transport remains selectable for rollback. A separate Node worker refreshes Spotify/Steam and discovers/enriches/archives CS2 demos. It supports continuous operation or bounded cron invocations. The active application has no Convex dependency; `convex/` and the development-only Convex CLI remain temporarily for controlled legacy retirement and recovery.
+React 19 + Vite + TanStack Router, Clerk authentication, Hono API, and Neon/Postgres through Drizzle. Managed Neon Realtime streams live query results directly to the browser. A separate Node worker refreshes Spotify/Steam and discovers/enriches/archives CS2 demos. It supports continuous operation or bounded cron invocations. The active application has no Convex dependency; `convex/` and the development-only Convex CLI remain temporarily for controlled legacy retirement and recovery.
 
 ## Development
 
-Install with `pnpm install --frozen-lockfile`, copy `.env.local.example` to `.env.local`, and inject your local/staging configuration. Use a fresh database and reviewed Clerk subject mapping; signup defaults to viewer. Apply reviewed migrations with `pnpm db:migrate` using a direct database URL, start Electric using `infra/electric/compose.yaml`, then run:
+Install with `pnpm install --frozen-lockfile`, copy `.env.local.example` to `.env.local`, and inject your local/staging configuration. Use a fresh database and reviewed Clerk subject mapping; signup defaults to viewer. Apply reviewed migrations with `pnpm db:migrate` using a direct database URL. Enable Realtime on that Neon branch, allow the actual browser origin, and set `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`, and `NEON_REALTIME_DATABASE`. Then run:
 
 ```sh
 pnpm dev
 pnpm worker
 ```
 
-The client is at `http://127.0.0.1:5173`; Hono at `http://127.0.0.1:3000`. Set `FRONTEND_URL` to the actual client origin(s) and Clerk authorized parties. `DATABASE_URL` is the pooled API/worker query URL; `DATABASE_DIRECT_URL` is used for migrations and the worker's dedicated leadership connection. Electric requires a separately configured direct replication-capable URL. Secret values are server-only. `WORKER_ENABLED` defaults to false; enable it deliberately in the target environment.
+The client is at `http://127.0.0.1:5173`; Hono at `http://127.0.0.1:3000`. Set `FRONTEND_URL` to the actual client origin(s) and Clerk authorized parties. `DATABASE_URL` is the pooled API/worker query URL; `DATABASE_DIRECT_URL` is used for migrations and the worker's dedicated leadership connection. Secret values are server-only. `WORKER_ENABLED` defaults to false; enable it deliberately in the target environment.
 
-`pnpm build` builds artifacts without deploying anything. `pnpm start` serves API and built static assets; `pnpm start:worker` runs the standalone worker. `pnpm typecheck`, `pnpm test`, and `pnpm test:e2e` validate the migration. Browser tests use a synthetic Clerk adapter and notification double; real hosting/replication/provider tests are separate release gates.
+`pnpm build` builds artifacts without deploying anything. `pnpm start` serves API and built static assets; `pnpm start:worker` runs the standalone worker. `pnpm typecheck`, `pnpm test`, and `pnpm test:e2e` validate the migration. The ordinary browser suite exercises REST fallback with synthetic Clerk authentication; `pnpm test:e2e:neon` tests actual managed Neon live results on an isolated branch. Hosting and provider checks are separate release gates.
 
 ## Data and behavior
 
-- Typed Hono reads/writes supply safe DTOs. Neon live queries stream full authorized results into TanStack Query, with shared serializers and optimistic notes. Database role joins revoke rows live; account/sign-out changes clear private state. The original Electric notification mode remains a configuration rollback option.
+- Typed Hono reads/writes supply safe DTOs. Neon live queries stream full authorized results into TanStack Query, with shared serializers and optimistic notes. Database role joins revoke rows live; account/sign-out changes clear private state.
 - Safe settings expose connection flags; credentials are encrypted in an unpublished table and are write-only in the browser. Blank inputs retain saved credentials.
 - Spotify OAuth starts at an authenticated Hono endpoint with expiring, one-use, session/browser-bound state and a fixed callback URI. Now-playing requests share a visibility-aware ten-second cache/query.
 - Apple Shortcuts POST `/api/location` retains its shared `LOCATION_API_KEY` payload and response contract. Body user IDs must match the configured owner or approved legacy owner ID. History reads require caller owner/relatives authorization.
@@ -31,19 +31,19 @@ The client is at `http://127.0.0.1:5173`; Hono at `http://127.0.0.1:3000`. Set `
 
 | Directory                                     | Responsibility                                                                      |
 | --------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `src/`, `components/`                         | React UI, typed query hooks, session-scoped cache and shared feeds                  |
+| `src/`, `components/`                         | React UI, typed query hooks, session-scoped cache and shared live subscriptions                  |
 | `shared/`                                     | Domain contracts and runtime input validation                                       |
 | `server/app.ts`, `server/routes/`             | Shared Hono routing/auth/policies; same app locally and on Vercel                   |
 | `server/db/`, `drizzle/`                      | Relational schema, bounded pg pools, serializers, reviewed SQL migrations           |
 | `server/services/`, `server/jobs/`, `worker/` | Provider integrations, encrypted credentials, durable jobs and one scheduler        |
 | `scripts/migration/`                          | Full snapshot manifest, deterministic import, protected archives and reconciliation |
-| `infra/`                                      | Private persistent Electric and standalone worker configuration                     |
+| `infra/`                                      | Standalone worker container configuration                     |
 | `tests/`                                      | Synthetic behavioral/API/database/security/import/browser tests                     |
 
-The Vercel frontend/API forwards Web Requests through its supported `fetch` export into the shared Hono app. The Railway preview serves the built frontend and Hono capability issuer; browsers connect directly to managed Neon Realtime. The worker exits between five-minute cron invocations. Serverless remains enabled. Hidden tabs pause subscriptions and capability renewals; active authenticated tabs still renew authorization through Hono/Postgres. The earlier Electric service is dormant and retained for rollback. See [Neon Realtime implementation and validation](docs/NEON_REALTIME_IMPLEMENTATION.md).
+The Vercel frontend/API forwards Web Requests through its supported `fetch` export into the shared Hono app. The Railway preview serves the built frontend and Hono capability issuer; browsers connect directly to managed Neon Realtime. The worker exits between five-minute cron invocations. Serverless remains enabled. Hidden tabs pause subscriptions and capability renewals; active authenticated tabs still renew authorization through Hono/Postgres. No separate sync container or browser provider flag is needed. See [Neon Realtime implementation and validation](docs/NEON_REALTIME_IMPLEMENTATION.md).
 
 ## Migration and operations
 
-Read [implementation decisions](docs/NEON_ELECTRIC_IMPLEMENTATION.md), [operations](docs/NEON_ELECTRIC_OPERATIONS.md), [cutover/recovery](docs/NEON_ELECTRIC_CUTOVER.md), [validation results](docs/NEON_ELECTRIC_VALIDATION.md), and [Electric setup](infra/electric/README.md). Source design: `.hermes/plans/2026-09-27_221858-neon-electric-migration.md`. S3 setup is documented in `docs/AWS_S3_SETUP.md`.
+Read [implementation decisions](docs/NEON_ELECTRIC_IMPLEMENTATION.md), [operations](docs/NEON_ELECTRIC_OPERATIONS.md), [cutover/recovery](docs/NEON_ELECTRIC_CUTOVER.md), [validation results](docs/NEON_ELECTRIC_VALIDATION.md). Source design: `.hermes/plans/2026-09-27_221858-neon-electric-migration.md`. S3 setup is documented in `docs/AWS_S3_SETUP.md`.
 
-Code implementation does not perform production export, import, provisioning, deployment, or traffic switching. Before production: measure/reconcile a complete source export, rehearse two fresh staging imports and restore/resnapshot, pin the validated Electric digest, verify realtime isolation and provider jobs on staging, freeze/drain every legacy writer, and disable old direct Convex endpoints. After new writes begin, recover by fixing forward or a verified Neon restore with explicit consent for acknowledged-write loss. Retain the encrypted migration mappings/archives through the data-retention period.
+Code implementation does not perform production export, import, provisioning, deployment, or traffic switching. Before production: measure/reconcile a complete source export, rehearse two fresh staging imports and restore/resnapshot, verify realtime isolation and provider jobs on staging, freeze/drain every legacy writer, and disable old direct Convex endpoints. After new writes begin, recover by fixing forward or a verified Neon restore with explicit consent for acknowledged-write loss. Retain the encrypted migration mappings/archives through the data-retention period.

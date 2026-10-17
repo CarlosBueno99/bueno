@@ -13,7 +13,7 @@ import {
   QueryClientProvider,
   useQueryClient,
 } from '@tanstack/react-query'
-import { FeedRegistry } from '../lib/sync'
+import { PollRegistry } from '../lib/polling'
 import { NeonLiveRegistry } from '../lib/neon-live'
 import { apiRequest } from '../lib/api'
 import { useMe } from '../lib/data'
@@ -29,7 +29,7 @@ interface Session {
     signal?: AbortSignal,
   ) => Promise<T>
   resetPrivate: () => void
-  feeds: FeedRegistry
+  polls: PollRegistry
   live: NeonLiveRegistry
 }
 const Context = createContext<Session | null>(null)
@@ -84,16 +84,8 @@ export function SessionProvider({
       }),
     [resetPrivate, client],
   )
-  const feeds = useMemo(
-    () =>
-      new FeedRegistry(getToken, () => {
-        void client.cancelQueries()
-        client.clear()
-        reset()
-      }),
-    [getToken, client, reset],
-  )
-  useEffect(() => () => feeds.close(), [feeds])
+  const polls = useMemo(() => new PollRegistry(), [])
+  useEffect(() => () => polls.close(), [polls])
   const live = useMemo(() => new NeonLiveRegistry(
     async (path, signal) => apiRequest(path, await getToken(), undefined, signal),
     () => { void client.cancelQueries(); client.clear(); reset() },
@@ -116,10 +108,10 @@ export function SessionProvider({
         signal?: AbortSignal,
       ) => apiRequest<T>(path, await getToken(), init, signal),
       resetPrivate: reset,
-      feeds,
+      polls,
       live,
     }),
-    [subject, isLoaded, getToken, reset, feeds, live],
+    [subject, isLoaded, getToken, reset, polls, live],
   )
   return (
     <Context.Provider value={value}>

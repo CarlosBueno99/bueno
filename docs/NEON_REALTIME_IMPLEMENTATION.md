@@ -72,26 +72,31 @@ against Postgres alone does not establish Neon live-query compatibility.
 
 ## Configuration and staged rollout
 
-Backend: `REALTIME_PROVIDER=neon`, `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`, and
-`NEON_REALTIME_DATABASE=neondb`. Frontend build: `VITE_REALTIME_PROVIDER=neon`.
-The URL is supplied with the sealed query, not compiled from a secret-bearing
-environment value. `NEON_REALTIME_SECRET` must remain server-only. Keep branch URL,
-secret, and database connection configuration together; allow only actual browser
-origins in Neon's branch configuration.
+Backend configuration is `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`, and
+`NEON_REALTIME_DATABASE` (defaults to `neondb`). Neon is the only sync provider;
+there are no backend or Vite provider switches. The URL is supplied with each
+sealed query. The signing secret remains server-only. Keep the branch URL,
+secret, and database configuration together and allow only actual browser origins.
+Missing Realtime configuration produces a 503 on capability issuance while the
+UI falls back to authenticated REST polling. A failed socket also falls back to
+REST and retries Neon; it never contacts a self-hosted sync service.
 
-Both provider switches default to Electric until explicitly changed. Roll back by
-setting both to `electric` and deploying the matching frontend. Keep the existing
-Electric service/storage during validation. Once the real preview passes the
-read-only checks, stop its Electric deployment before removing the old slot and
-volume. Slot/volume deletion is a separate irreversible cleanup operation.
+The retirement release removes the Electric SDK, shape proxy, signed handles,
+shape authorization code, container definitions, and associated protocol tests.
+Spotify now-playing retains a separate shared visibility-aware poll timer. The
+local browser regressions explicitly exercise REST fallback; the separate real
+Neon suite remains the transport, two-tab delivery, and live revocation gate.
 
-The existing preview now explicitly sets both switches to `neon`. The Electric
-service is unused and Railway reports it `SLEEPING`, with `deploymentStopped=true`.
-`railway down` reported no running deployment to remove. Its service, persistent
-volume, and old inactive replication slot have not been deleted; retire these
-rollback resources deliberately before opening long-term replacement writes, so
-an unused slot does not accumulate WAL. This deployment does not change the
-existing maintenance mode or paused provider jobs.
+Migration `0003_retire_electric` drops only `electric_publication_bueno` and keeps
+replica identities unchanged. Operational cleanup deletes the preview's Electric
+service/cache volume and its exact inactive `electric_slot_bueno` slot on the
+imported and former synthetic branches. Other Neon slots are never removed.
+Reverting to Electric requires deliberately provisioning and deploying an older
+release; it is no longer a runtime configuration option.
+
+The preview remains in maintenance mode with provider jobs paused. Serverless
+stays enabled for web and the bounded cron worker. Active authenticated tabs can
+still keep compute awake through authorization renewal requests.
 
 ## Verification
 
@@ -137,7 +142,8 @@ https://web-production-10186.up.railway.app
   the initial expiry, and resnapshotting.
 - The real-Neon two-tab browser scenario passes with no Electric requests or REST
   refetches on live edits; downgrade and sign-out clear private content.
-- All four existing Electric-mode browser regression tests still pass.
+- All four browser regression tests passed in the earlier Electric-mode release.
+  The retirement release migrates these cases to REST fallback.
 - Both deployed read-only migration browser scenarios pass. They verify imported
   game/artist values, authenticated owner access to matches/locations/settings,
   successful Neon snapshot frames, and zero Electric HTTP requests.
@@ -148,3 +154,31 @@ The implementation is tracked on `implement/neon-electric-migration`. The legacy
 production hostname is not switched. Post-deployment Neon cold-sleep timing and a
 long-running beta soak remain operational follow-ups; hidden-tab socket cleanup
 is tested, but that is not a claim that active authenticated tabs cost zero.
+
+## Electric retirement validation — 2026-10-17
+
+Neon is now the only application sync provider. The Electric browser SDK, shape
+proxy, provider flags, container files, and obsolete protocol tests are removed.
+`@electric-sql/pglite` remains a development-only local Postgres test engine; it
+is independent of the retired Electric service.
+
+Railway deleted service `23597ecb-557d-4725-9c4c-c1c6a6b2a302` and its detached
+cache volume `244ba210-6bb3-422f-9158-545d18d6f165` from the preview project.
+The exact inactive `electric_slot_bueno` slot was removed from the imported and
+synthetic branches. Both retain Neon's physical slots. Reviewed Drizzle
+migrations through `0003_retire_electric` applied on both branches; replica
+identities are unchanged. The former schema-only synthetic clone lacked its
+Drizzle journal: its original columns, constraints, indexes, publication, and
+replica identities were verified before recording the two existing baseline
+migrations. No application rows were rewritten by this baseline repair.
+
+Validation: typecheck and production build pass; 64 ordinary tests, four browser
+REST-fallback regressions, two actual Neon integration scenarios, four actual
+Postgres scenarios, and the real-Neon two-tab browser test pass. The full
+Postgres import scenario now has a 120-second timeout for network database
+round trips; its initial 20-second local-database budget was exceeded.
+The main client bundle is about 808 kB before gzip (249 kB compressed), with the
+existing bundle-size warning. The deployed read-only suite additionally requires
+Neon snapshot frames, a 404 from the retired sync endpoint, and real-owner
+capability issuance for private resources. It revokes its test session in a
+finally block. The preview remains read-only with provider jobs disabled.

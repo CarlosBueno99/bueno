@@ -1,5 +1,9 @@
 # Migration validation
 
+Historical Electric-era evidence below. The current application uses managed Neon
+Realtime only; the self-hosted sync resources are retired by the 2026-10-17
+release. See [current architecture and operations](NEON_REALTIME_IMPLEMENTATION.md).
+
 The preview moved to managed Neon Realtime on 2026-10-16. The
 [Neon Realtime specification and deployment evidence](NEON_REALTIME_IMPLEMENTATION.md)
 records 70 passing local tests, real live-query and browser tests, the successful

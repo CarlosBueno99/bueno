@@ -3,7 +3,7 @@ import { fixture, testConfig } from '../fixtures'
 import { createApp } from '../../server/app'
 let f: Awaited<ReturnType<typeof fixture>> | undefined
 afterEach(async () => { await f?.pg.close() })
-const neon = { realtimeProvider: 'neon' as const, neonRealtimeDatabase: 'synthetic', neonRealtimeUrl: 'wss://realtime.example.test', neonRealtimeSecret: `nrt_live_1${Buffer.alloc(32, 7).toString('base64url')}` }
+const neon = { neonRealtimeDatabase: 'synthetic', neonRealtimeUrl: 'wss://realtime.example.test', neonRealtimeSecret: `nrt_live_1${Buffer.alloc(32, 7).toString('base64url')}` }
 it('mints expiring, opaque, user-specific capabilities during read-only maintenance and rejects arbitrary SQL', async () => {
   f = await fixture(undefined, { ...neon, maintenance: true })
   const first = await f.request('/api/live/notes', 'user_editor')
@@ -22,6 +22,7 @@ it('mints expiring, opaque, user-specific capabilities during read-only maintena
   expect((await f.request('/api/live/locations-owner', 'user_viewer')).status).toBe(403)
   expect((await f.request('/api/live/notes?sql=SELECT%20*%20FROM%20users', 'user_owner')).status).toBe(422)
   expect((await f.request('/api/live/credentials', 'user_owner')).status).toBe(404)
+  expect((await f.request('/api/sync/notes?offset=-1', 'user_owner')).status).toBe(404)
 })
 it('requires a live Clerk session at every capability renewal and fails closed without configuration', async () => {
   f = await fixture()

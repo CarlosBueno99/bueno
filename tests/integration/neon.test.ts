@@ -30,7 +30,7 @@ suite('real isolated Neon live SQL → sealed Hono capabilities → two SDK clie
       { clerkUserId: `${prefix}_viewer`, role: 'viewer' },
     ]).returning()
     for (const actor of [owner, editor, viewer]) activeSessions.add(actor.clerkUserId)
-    app = createApp({ db, config: { ...testConfig, ownerClerkId: owner.clerkUserId, realtimeProvider: 'neon', neonRealtimeUrl: process.env.TEST_NEON_REALTIME_URL, neonRealtimeSecret: process.env.TEST_NEON_REALTIME_SECRET, neonRealtimeDatabase: 'neondb' },
+    app = createApp({ db, config: { ...testConfig, ownerClerkId: owner.clerkUserId, neonRealtimeUrl: process.env.TEST_NEON_REALTIME_URL, neonRealtimeSecret: process.env.TEST_NEON_REALTIME_SECRET, neonRealtimeDatabase: 'neondb' },
       authenticate: async req => {
         const subject = req.headers.get('authorization')?.replace('Bearer ', '')
         return subject && activeSessions.has(subject) ? { subject, sessionId: subject } : null

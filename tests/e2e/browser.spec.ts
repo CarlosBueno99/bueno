@@ -3,11 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { fixture } from '../fixtures'
-import { canonicalHash } from '../../scripts/migration/transform'
 import { notes, users } from '../../server/db/schema'
 import { eq } from 'drizzle-orm'
 let f: Awaited<ReturnType<typeof fixture>>, bundle: string
-const state = new Map<string, { hash: string; offset: number }>()
 test.beforeAll(async () => {
   const result = await build({
     entryPoints: ['tests/e2e/entry.tsx'],
@@ -16,74 +14,15 @@ test.beforeAll(async () => {
     write: false,
     platform: 'browser',
     alias: { '@clerk/react': resolve('tests/e2e/clerk.tsx') },
-    define: { 'import.meta.env.VITE_API_URL': '""', 'import.meta.env.VITE_REALTIME_PROVIDER': '"electric"' },
+    define: { 'import.meta.env.VITE_API_URL': '""' },
     loader: { '.css': 'empty' },
   })
   bundle = result.outputFiles![0].text
 })
+// No Realtime credentials: these browser regressions exercise REST fallback.
+// The separate Neon browser suite verifies live delivery with the real engine.
 test.beforeEach(async () => {
-  state.clear()
-  f = await fixture(
-    (async (input) => {
-      const url = new URL(String(input)),
-        table = url.searchParams.get('table')!,
-        columns = url.searchParams.get('columns')!,
-        params = [...url.searchParams]
-          .filter(([key]) => /^params\[\d+\]$/.test(key))
-          .sort(
-            ([a], [b]) =>
-              Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]),
-          )
-          .map(([, value]) => value),
-        where = url.searchParams.get('where')!,
-        handle = `shape-${canonicalHash({ table, columns, params, where }).slice(0, 12)}`
-      if (url.searchParams.get('live') === 'true')
-        await new Promise((r) => setTimeout(r, 150))
-      const rows = await f.pg.query(
-          `select ${columns} from ${table} where ${where}`,
-          params,
-        ),
-        hash = canonicalHash(rows.rows),
-        old = state.get(handle),
-        changed = old?.hash !== hash,
-        offset = (old?.offset ?? 0) + (changed ? 1 : 0)
-      state.set(handle, { hash, offset })
-      const shouldNotify = url.searchParams.get('offset') !== `${offset}_0`
-      const schema = Object.fromEntries(
-        columns
-          .split(',')
-          .map((column) => [
-            column,
-            { type: column === 'id' || column === 'user_id' ? 'uuid' : 'text' },
-          ]),
-      )
-      return new Response(
-        JSON.stringify([
-          ...(shouldNotify
-            ? [
-                {
-                  key: 'notification',
-                  value: rows.rows[0] ?? {},
-                  headers: { operation: 'insert' },
-                },
-              ]
-            : []),
-          { headers: { control: 'up-to-date' } },
-        ]),
-        {
-          headers: {
-            'content-type': 'application/json',
-            'electric-handle': handle,
-            'electric-offset': `${offset}_0`,
-            'electric-schema': JSON.stringify(schema),
-            'electric-up-to-date': 'true',
-            'electric-cursor': String(offset),
-          },
-        },
-      )
-    }) as typeof fetch,
-    { origins: ['https://bueno.test'] },
-  )
+  f = await fixture(undefined, { origins: ['https://bueno.test'] })
 })
 test.afterEach(async () => {
   await f.pg.close()
@@ -131,7 +70,7 @@ test('public dashboard renders without anonymous skipped-query loading', async (
   await expect(page.getByText('No Steam data available')).toBeVisible()
   await expect(page.getByText('Loading data...')).toHaveCount(0)
 })
-test('optimistic notes converge across tabs and clear on sign-out/account switch', async ({
+test('REST fallback converges optimistic notes across tabs and clear on sign-out/account switch', async ({
   context,
   page,
 }) => {
