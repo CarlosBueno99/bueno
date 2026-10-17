@@ -1,7 +1,10 @@
 {
-  "buildCommand": "vite build",
+  "buildCommand": "pnpm run build:app",
   "outputDirectory": "dist/static",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/((?!api(?:/|$)).*)",
+      "destination": "/index.html"
+    }
   ]
 }

@@ -16,6 +16,25 @@
       "@/*": ["./*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "server/**/*.ts", "convex/**/*.ts", "vite.config.ts", "api/**/*.ts"],
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "components/**/*.ts",
+    "components/**/*.tsx",
+    "server/**/*.ts",
+    "vite.config.ts",
+    "api/**/*.ts",
+    "worker/**/*.ts",
+    "shared/**/*.ts",
+    "scripts/**/*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.tsx",
+    "playwright.config.ts",
+    "playwright.deployed.config.ts",
+    "playwright.migration.config.ts",
+    "playwright.neon.config.ts",
+    "vitest.config.ts",
+    "drizzle.config.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

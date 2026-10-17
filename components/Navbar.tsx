@@ -1,46 +1,47 @@
-import { useQuery, useConvexAuth, useAction } from "convex/react";
-import { Link, useRouterState } from "@tanstack/react-router";
-import { api } from "../convex/_generated/api";
-import { Button } from "./ui/button";
-import { 
+import { useMe } from '../src/lib/data'
+import { Link, useRouterState } from '@tanstack/react-router'
+
+import { Button } from './ui/button'
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger
-} from "./ui/dropdown-menu";
-import { LucideMenu } from "lucide-react";
-import { SignInButton, UserButton } from "@clerk/react";
-import { Authenticated, Unauthenticated } from "convex/react";
-import { useEffect, useState } from "react";
-import { Id } from "../convex/_generated/dataModel";
-import { ThemeToggle } from "./ThemeToggle";
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu'
+import { LucideMenu } from 'lucide-react'
+import { SignInButton, UserButton } from '@clerk/react'
+import { useDataSession } from '../src/providers/DataProvider'
+import { useEffect, useState } from 'react'
+
+import { ThemeToggle } from './ThemeToggle'
 
 export function Navbar() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { isAuthenticated } = useConvexAuth();
-  const user = useQuery(api.auth.getMe);
-  const permission = useQuery(api.auth.getUserPermission);
-  
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const { isAuthenticated } = useDataSession()
+  const user = useMe().data
+  const permission = user?.role
+
   const navLinks = [
-    { name: "Home", href: "/" },
-    { name: "Lucky Numbers", href: "/lucky-numbers" },
-    { name: "Brand", href: "/brand" },
-  ];
+    { name: 'Home', href: '/' },
+    { name: 'Lucky Numbers', href: '/lucky-numbers' },
+    { name: 'Brand', href: '/brand' },
+  ]
 
   // Permission-based links
   if (permission) {
     // Admin can access internal
-    if (["admin", "owner"].includes(permission)) {
-      navLinks.push({ name: "Internal", href: "/admin" });
+    if (['admin', 'owner'].includes(permission)) {
+      navLinks.push({ name: 'Internal', href: '/admin' })
+      navLinks.push({ name: 'YouTube Sync', href: '/youtube' })
     }
-    
+
     // Owner can access settings
-    if (permission === "owner") {
-      navLinks.push({ name: "Settings", href: "/settings" });
+    if (permission === 'owner') {
+      navLinks.push({ name: 'Settings', href: '/settings' })
     }
     // Relatives or owner can access locations
-    if (["relatives", "owner"].includes(permission)) {
-      navLinks.push({ name: "Locations", href: "/location" });
+    if (['relatives', 'owner'].includes(permission)) {
+      navLinks.push({ name: 'Locations', href: '/location' })
     }
   }
 
@@ -49,7 +50,11 @@ export function Navbar() {
       <div className="w-full max-w-5xl mx-auto px-4 flex h-16 items-center justify-between">
         <div className="flex items-center gap-6">
           <Link to="/" className="flex items-center">
-            <img src="/image.png" alt="carlos's face" className="w-8 h-8 rounded-full object-cover mr-2" />
+            <img
+              src="/image.png"
+              alt="carlos's face"
+              className="w-8 h-8 rounded-full object-cover mr-2"
+            />
           </Link>
           <nav className="hidden md:flex gap-4">
             {navLinks.map((link) => (
@@ -58,8 +63,8 @@ export function Navbar() {
                 to={link.href}
                 className={
                   pathname === link.href
-                    ? "text-foreground font-medium"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? 'text-foreground font-medium'
+                    : 'text-muted-foreground hover:text-foreground'
                 }
               >
                 {link.name}
@@ -69,9 +74,7 @@ export function Navbar() {
               href="https://gpt.carlosbueno.xyz"
               target="_blank"
               rel="noopener noreferrer"
-              className={
-                "text-muted-foreground hover:text-foreground"
-              }
+              className={'text-muted-foreground hover:text-foreground'}
             >
               GPT
             </a>
@@ -79,9 +82,7 @@ export function Navbar() {
               href="https://automation.carlosbueno.xyz"
               target="_blank"
               rel="noopener noreferrer"
-              className={
-                "text-muted-foreground hover:text-foreground"
-              }
+              className={'text-muted-foreground hover:text-foreground'}
             >
               Automation
             </a>
@@ -89,7 +90,7 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Authenticated>
+          {isAuthenticated && (
             <div className="flex items-center gap-4">
               {user && (
                 <span className="hidden md:inline text-sm text-muted-foreground">
@@ -98,15 +99,15 @@ export function Navbar() {
               )}
               <UserButton />
             </div>
-          </Authenticated>
-          
-          <Unauthenticated>
+          )}
+
+          {!isAuthenticated && (
             <SignInButton mode="modal">
               <Button variant="default" size="sm">
                 Sign In
               </Button>
             </SignInButton>
-          </Unauthenticated>
+          )}
 
           <ThemeToggle />
 
@@ -129,5 +130,5 @@ export function Navbar() {
         </div>
       </div>
     </header>
-  );
-} 
+  )
+}

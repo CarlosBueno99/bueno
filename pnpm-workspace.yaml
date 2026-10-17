@@ -1,4 +1,7 @@
+enableGlobalVirtualStore: false
 allowBuilds:
   core-js: false
   esbuild: true
   protobufjs: true
+minimumReleaseAgeExclude:
+  - '@neon/realtime@0.1.1'

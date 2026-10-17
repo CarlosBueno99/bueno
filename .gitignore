@@ -54,3 +54,8 @@ src/routeTree.gen.ts
 # bundle analysis
 stats.html
 bundle-data.json
+
+# Migration exports and browser test artifacts
+migration-data/
+playwright-report/
+test-results/

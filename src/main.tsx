@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { ClerkProvider } from '@clerk/react'
-import ConvexClientProvider from './providers/ConvexClientProvider'
+import DataProvider from './providers/DataProvider'
 import PostHogProvider from './providers/PostHogProvider'
 import { routeTree } from './routeTree.gen'
 import './globals.css'
@@ -24,9 +24,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/">
       <PostHogProvider router={router}>
-        <ConvexClientProvider>
+        <DataProvider>
           <RouterProvider router={router} />
-        </ConvexClientProvider>
+        </DataProvider>
       </PostHogProvider>
     </ClerkProvider>
   </StrictMode>,

@@ -1,0 +1,9 @@
+.git
+node_modules
+dist
+.env*
+.hermes
+.codex-tmp-mcp
+migration-data
+playwright-report
+test-results
