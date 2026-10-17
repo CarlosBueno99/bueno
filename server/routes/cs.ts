@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { App, Dependencies } from '../app'
@@ -73,6 +74,16 @@ export function registerCsRoutes(app: App, deps: Dependencies) {
       return enqueue(tx, actor.id, 'cs2', shareCode)
     })
   }
+  // Legacy GET triggers that enqueue jobs. Bearer-only, so not CSRF-reachable,
+  // but GET should not change state: callers must move to POST /api/jobs.
+  // Each use is logged so remaining callers are visible before removal.
+  const deprecated = (c: Context) => {
+    c.header('Deprecation', '@1792195200')
+    c.header('Link', '</api/jobs>; rel="successor-version"')
+    console.warn(
+      JSON.stringify({ event: 'deprecated_endpoint', path: c.req.path }),
+    )
+  }
   app.get('/api/cs', async (c) => {
     if (!deps.config.demoJsonPath)
       return c.json({ error: 'Parsed demo has not been configured' }, 404)
@@ -87,6 +98,7 @@ export function registerCsRoutes(app: App, deps: Dependencies) {
     }
   })
   app.get('/api/cs/download', async (c) => {
+    deprecated(c)
     if (deps.config.maintenance)
       throw new HTTPException(503, { message: 'Maintenance in progress' })
     if (!c.req.header('authorization')?.startsWith('Bearer '))
@@ -100,6 +112,7 @@ export function registerCsRoutes(app: App, deps: Dependencies) {
     return c.json({ job: dto(job) }, 202)
   })
   app.get('/api/cs/matches', async (c) => {
+    deprecated(c)
     if (deps.config.maintenance)
       throw new HTTPException(503, { message: 'Maintenance in progress' })
     if (!c.req.header('authorization')?.startsWith('Bearer '))

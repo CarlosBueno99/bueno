@@ -180,7 +180,7 @@ export function createApp(deps: Dependencies) {
       input = z
         .object({
           name: z.string().max(200).optional(),
-          image: z.string().url().optional(),
+          image: z.string().url().max(4096).optional(),
           onboardingComplete: z.boolean().optional(),
         })
         .strict()

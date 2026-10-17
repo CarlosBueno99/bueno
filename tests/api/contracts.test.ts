@@ -249,4 +249,18 @@ describe('Hono contracts and database enforcement', () => {
       ).status,
     ).toBe(422)
   })
+  it('marks legacy GET job triggers deprecated in favor of POST /api/jobs', async () => {
+    const response = await f.request('/api/cs/matches', 'user_owner')
+    expect(response.status).toBe(202)
+    expect(response.headers.get('deprecation')).toBe('@1792195200')
+    expect(response.headers.get('link')).toBe('</api/jobs>; rel="successor-version"')
+    const download = await f.request('/api/cs/download?shareCode=bad', 'user_owner')
+    expect(download.headers.get('deprecation')).toBe('@1792195200')
+  })
+  it('bounds profile image URLs', async () => {
+    const image = `https://example.test/${'a'.repeat(4100)}`
+    expect(
+      (await f.request('/api/users/me', 'user_owner', 'PATCH', { image })).status,
+    ).toBe(422)
+  })
 })
