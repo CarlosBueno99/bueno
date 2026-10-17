@@ -162,8 +162,11 @@ proxy, provider flags, container files, and obsolete protocol tests are removed.
 `@electric-sql/pglite` remains a development-only local Postgres test engine; it
 is independent of the retired Electric service.
 
-Railway deleted service `23597ecb-557d-4725-9c4c-c1c6a6b2a302` and its detached
-cache volume `244ba210-6bb3-422f-9158-545d18d6f165` from the preview project.
+Railway deleted service `23597ecb-557d-4725-9c4c-c1c6a6b2a302` from the preview
+project and accepted deletion of its detached cache volume
+`244ba210-6bb3-422f-9158-545d18d6f165`. Read-back reports
+`isPendingDeletion=true` with permanent deletion scheduled for
+`2026-10-19T14:25:06.645Z`; the cache has not yet been physically purged.
 The exact inactive `electric_slot_bueno` slot was removed from the imported and
 synthetic branches. Both retain Neon's physical slots. Reviewed Drizzle
 migrations through `0003_retire_electric` applied on both branches; replica
@@ -182,3 +185,13 @@ existing bundle-size warning. The deployed read-only suite additionally requires
 Neon snapshot frames, a 404 from the retired sync endpoint, and real-owner
 capability issuance for private resources. It revokes its test session in a
 finally block. The preview remains read-only with provider jobs disabled.
+
+The committed retirement release is `42fe36c`. Both submitted Railway deployments
+reached SUCCESS: web `c9cf5e93-9cee-43f1-902b-c551afe8c1fe` and worker
+`5e701f6b-b9d7-46b0-a44a-38318583dc06`. Both retain serverless; the worker keeps
+its five-minute cron. Service read-back lists only web and worker. The five old
+Electric/provider-switch variables were removed from web configuration while
+Neon's URL and signing secret remain configured. Both updated deployed browser
+scenarios pass, including real-owner private capability issuance and the retired
+endpoint's 404. A final source reconciliation reports zero differences for all
+1,285 records. No production hostname or replacement-write fence was changed.
