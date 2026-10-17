@@ -20,6 +20,7 @@ import type {
   YoutubeSyncStep,
 } from '../../shared/contracts'
 import { ApiError } from './api'
+import { liveCacheWriter } from './live-cache'
 function useResource<T>(
   key: string,
   path: string,
@@ -33,11 +34,12 @@ function useResource<T>(
     client = useQueryClient()
   useEffect(() => {
     if (!active) return
-    return session.live.watch(key, value => {
-      if (key === 'notes' && client.isMutating({ mutationKey: ['notes-write'] })) return
-      void client.cancelQueries({ queryKey: [key], exact: true })
-      client.setQueryData([key], value)
-    }, setLive)
+    const cache = liveCacheWriter(client, key)
+    const stop = session.live.watch(key, cache.write, setLive)
+    return () => {
+      stop()
+      cache.stop()
+    }
   }, [key, active, client, session.live])
   const query = useQuery<T>({
     queryKey: [key],
