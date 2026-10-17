@@ -1,6 +1,6 @@
 import { useUser } from '@clerk/react'
 import type { AnyRouter } from '@tanstack/react-router'
-import posthog from 'posthog-js'
+import type { PostHog } from 'posthog-js'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 type Consent = 'accepted' | 'declined' | null
@@ -12,7 +12,7 @@ const posthogUiHost = import.meta.env.VITE_POSTHOG_UI_HOST?.trim()
 const analyticsConfigured = Boolean(posthogKey && posthogHost)
 const doNotTrackEnabled =
   navigator.doNotTrack === '1' || navigator.doNotTrack === 'yes'
-let posthogInitialized = false
+let posthogClient: Promise<PostHog> | undefined
 
 function sanitizedUrl(href: string) {
   const url = new URL(href, window.location.origin)
@@ -28,10 +28,18 @@ function sanitizeProperties(properties: Record<string, unknown>) {
   return sanitized
 }
 
-function initializePostHog() {
-  if (posthogInitialized || !posthogKey || !posthogHost) return
+// posthog-js is the largest client dependency, so it is downloaded only once
+// analytics are allowed; visitors who never consent never load it.
+function loadPostHog() {
+  posthogClient ??= import('posthog-js').then(({ default: posthog }) => {
+    initializePostHog(posthog)
+    return posthog
+  })
+  return posthogClient
+}
 
-  posthog.init(posthogKey, {
+function initializePostHog(posthog: PostHog) {
+  posthog.init(posthogKey!, {
     api_host: posthogHost,
     autocapture: true,
     capture_pageleave: true,
@@ -47,7 +55,6 @@ function initializePostHog() {
     },
     ...(posthogUiHost ? { ui_host: posthogUiHost } : {}),
   })
-  posthogInitialized = true
 }
 
 function PostHogIdentity() {
@@ -59,15 +66,18 @@ function PostHogIdentity() {
 
     const userId = user?.id ?? null
     const previous = previousUserId.current
-
-    if (userId) {
-      if (previous && previous !== userId) posthog.reset()
-      if (previous !== userId) posthog.identify(userId)
-    } else if (previous) {
-      posthog.reset()
-    }
-
     previousUserId.current = userId
+
+    // Callbacks on the shared load promise run in order, so identity changes
+    // are applied in the order they happened.
+    void loadPostHog().then((posthog) => {
+      if (userId) {
+        if (previous && previous !== userId) posthog.reset()
+        if (previous !== userId) posthog.identify(userId)
+      } else if (previous) {
+        posthog.reset()
+      }
+    })
   }, [isLoaded, user?.id])
 
   return null
@@ -149,35 +159,50 @@ export default function PostHogProvider({
 
   const setConsent = (nextConsent: Exclude<Consent, null>) => {
     localStorage.setItem(consentStorageKey, nextConsent)
-    if (nextConsent === 'declined' && posthogInitialized) {
-      posthog.opt_out_capturing()
-      posthog.stopSessionRecording()
-    }
+    if (nextConsent === 'declined')
+      void posthogClient?.then((posthog) => {
+        posthog.opt_out_capturing()
+        posthog.stopSessionRecording()
+      })
     setConsentState(nextConsent)
   }
 
   useEffect(() => {
     if (!analyticsActive) return
-    initializePostHog()
-    if (posthog.has_opted_out_capturing()) posthog.opt_in_capturing()
-    posthog.startSessionRecording()
+    let active = true
+    void loadPostHog().then((posthog) => {
+      if (!active) return
+      if (posthog.has_opted_out_capturing()) posthog.opt_in_capturing()
+      posthog.startSessionRecording()
+    })
+    return () => {
+      active = false
+    }
   }, [analyticsActive])
 
   useEffect(() => {
     if (!analyticsActive) return
 
-    let lastUrl: string | undefined
-    const capturePageview = () => {
-      const currentUrl = sanitizedUrl(router.state.location.href)
-      if (currentUrl === lastUrl) return
+    let active = true
+    let unsubscribe: (() => void) | undefined
+    void loadPostHog().then((posthog) => {
+      if (!active) return
+      let lastUrl: string | undefined
+      const capturePageview = () => {
+        const currentUrl = sanitizedUrl(router.state.location.href)
+        if (currentUrl === lastUrl) return
 
-      lastUrl = currentUrl
-      posthog.capture('$pageview', { $current_url: currentUrl })
+        lastUrl = currentUrl
+        posthog.capture('$pageview', { $current_url: currentUrl })
+      }
+
+      unsubscribe = router.subscribe('onResolved', capturePageview)
+      capturePageview()
+    })
+    return () => {
+      active = false
+      unsubscribe?.()
     }
-
-    const unsubscribe = router.subscribe('onResolved', capturePageview)
-    capturePageview()
-    return unsubscribe
   }, [analyticsActive, router])
 
   return (

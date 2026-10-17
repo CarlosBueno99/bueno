@@ -24,5 +24,19 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist/static',
+    rolldownOptions: {
+      output: {
+        // Framework code changes far less often than the app; separate chunks
+        // stay cached across deploys. Only eagerly loaded packages are listed,
+        // so lazy ones (PostHog, Leaflet) remain behind their dynamic imports.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'clerk', test: /[\\/]node_modules[\\/]@clerk[\\/]/ },
+            { name: 'tanstack', test: /[\\/]node_modules[\\/]@tanstack[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 })
