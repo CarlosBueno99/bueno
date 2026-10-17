@@ -480,7 +480,35 @@ export async function runYoutubeSync(
       } else {
         const reader = step.from === 'source' ? auth.source : auth.target,
           writer = step.from === 'source' ? auth.target : auth.source
+        if (!step.targetPlaylistId && step.creating) {
+          // A previous run may have created the playlist but stopped before
+          // recording it. Every playlist that existed when the sync was planned
+          // is referenced by a step or has a different title, so an
+          // unreferenced same-titled playlist is the one that run created.
+          const referenced = new Set(
+            steps.flatMap((s) =>
+              s.op === 'copy'
+                ? [s.playlistId, s.targetPlaylistId]
+                : [s.playlistId],
+            ),
+          )
+          step.targetPlaylistId = (
+            await listPlaylists(
+              writer,
+              step.from === 'source' ? target : source,
+              fetcher,
+            )
+          ).find(
+            (p) => !referenced.has(p.id) && p.title.trim() === step.title.trim(),
+          )?.id
+          if (step.targetPlaylistId) {
+            step.created = true
+            if (!(await save({}))) return totals
+          }
+        }
         if (!step.targetPlaylistId) {
+          step.creating = true
+          if (!(await save({}))) return totals
           const created = await request(
             writer,
             'POST',

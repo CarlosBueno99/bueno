@@ -65,3 +65,29 @@ it('requires browser-bound single-use state, persists token, and uses fixed redi
   expect(settings.isConnected).toBe(true)
   expect(JSON.stringify(settings)).not.toContain('synthetic-refresh')
 })
+it('binds state to its issuing provider and prunes abandoned states', async () => {
+  let calls = 0
+  f = await fixture((async () => {
+    calls++
+    return new Response('{}', { headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch)
+  const start = await f.request('/api/spotify/connect', 'user_owner', 'POST', {}),
+    state = new URL((await start.json()).url).searchParams.get('state')!,
+    spotifyCookie = start.headers.get('set-cookie')!.split(';')[0]
+  // Replaying a Spotify state, with a matching cookie, at the YouTube callback.
+  const crossed = await f.request(
+    `/api/youtube-callback?code=code&state=${state}`,
+    undefined,
+    'GET',
+    undefined,
+    { cookie: spotifyCookie.replace('bueno_spotify_state', 'bueno_youtube_state') },
+  )
+  expect(crossed.headers.get('location')).toContain('error=')
+  expect(calls).toBe(0)
+  const [issued] = await f.db.select().from(oauthStates)
+  expect(issued.provider).toBe('spotify')
+  await f.db.update(oauthStates).set({ expiresAt: new Date(Date.now() - 1000) })
+  await f.request('/api/youtube/connect', 'user_owner', 'POST', {})
+  const remaining = await f.db.select().from(oauthStates)
+  expect(remaining.map((row) => row.provider)).toEqual(['youtube'])
+})

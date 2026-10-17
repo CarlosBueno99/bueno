@@ -2,13 +2,14 @@ import { createHash, randomBytes } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
-import { oauthStates } from '../db/schema'
+import { users } from '../db/schema'
 import { requireUser, type App, type Dependencies } from '../app'
 import { ownerUser } from '../services/users'
 import { saveSpotifyToken } from '../services/settings'
 import { providerFetch } from '../services/http'
 import { createNowPlayingReader } from '../services/spotify'
 import { enqueue } from '../jobs/queue'
+import { createOAuthState, consumeOAuthState } from '../services/oauth-states'
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 export function registerSpotifyRoutes(app: App, deps: Dependencies) {
   const { db, config } = deps,
@@ -22,12 +23,12 @@ export function registerSpotifyRoutes(app: App, deps: Dependencies) {
       })
     const state = randomBytes(32).toString('base64url'),
       verifier = randomBytes(48).toString('base64url')
-    await db.insert(oauthStates).values({
+    await createOAuthState(db, {
+      provider: 'spotify',
       hash: hash(state),
       userId: user.id,
       sessionId: identity.sessionId,
       verifier,
-      expiresAt: new Date(Date.now() + 600000),
     })
     setCookie(c, 'bueno_spotify_state', hash(state), {
       httpOnly: true,
@@ -64,13 +65,9 @@ export function registerSpotifyRoutes(app: App, deps: Dependencies) {
     )
       return failure()
     deleteCookie(c, 'bueno_spotify_state', { path: '/api/spotify-callback' })
-    const [pending] = await db
-      .delete(oauthStates)
-      .where(eq(oauthStates.hash, hash(state)))
-      .returning()
-    if (!pending || pending.expiresAt.getTime() < Date.now()) return failure()
+    const pending = await consumeOAuthState(db, 'spotify', hash(state))
+    if (!pending) return failure()
     try {
-      const { users } = await import('../db/schema')
       const [user] = await db
         .select()
         .from(users)

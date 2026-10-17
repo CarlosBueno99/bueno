@@ -27,7 +27,8 @@ export async function fixture(
 ) {
   const pg = new PGlite(),
     db = drizzle(pg, { schema }) as unknown as Database
-  for (const migration of ['0000_initial', '0002_youtube_sync'])
+  // 0001/0003 manage publications, which PGlite does not support.
+  for (const migration of ['0000_initial', '0002_youtube_sync', '0004_oauth_state_provider'])
     await pg.exec(await readFile(resolve(`drizzle/${migration}.sql`), 'utf8'))
   const [owner, editor, viewer, relative, admin] = await db
     .insert(schema.users)

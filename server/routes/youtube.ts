@@ -4,7 +4,6 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import {
-  oauthStates,
   users,
   youtubeAccounts,
   youtubeSyncs,
@@ -12,6 +11,7 @@ import {
 import { requireAdmin, type App, type Dependencies } from '../app'
 import { dto } from '../db/serializers'
 import { enqueue } from '../jobs/queue'
+import { createOAuthState, consumeOAuthState } from '../services/oauth-states'
 import {
   youtubeApiKeyInput,
   youtubeSyncInput,
@@ -90,12 +90,12 @@ export function registerYoutubeRoutes(app: App, deps: Dependencies) {
       })
     const state = randomBytes(32).toString('base64url'),
       verifier = randomBytes(48).toString('base64url')
-    await db.insert(oauthStates).values({
+    await createOAuthState(db, {
+      provider: 'youtube',
       hash: hash(state),
       userId: user.id,
       sessionId: identity.sessionId,
       verifier,
-      expiresAt: new Date(Date.now() + 600000),
     })
     setCookie(c, 'bueno_youtube_state', hash(state), {
       httpOnly: true,
@@ -134,11 +134,8 @@ export function registerYoutubeRoutes(app: App, deps: Dependencies) {
     )
       return failure()
     deleteCookie(c, 'bueno_youtube_state', { path: '/api/youtube-callback' })
-    const [pending] = await db
-      .delete(oauthStates)
-      .where(eq(oauthStates.hash, hash(state)))
-      .returning()
-    if (!pending || pending.expiresAt.getTime() < Date.now()) return failure()
+    const pending = await consumeOAuthState(db, 'youtube', hash(state))
+    if (!pending) return failure()
     try {
       const [user] = await db
         .select()

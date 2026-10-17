@@ -217,6 +217,8 @@ export type YoutubeSyncStep =
       privacy: string
       // Existing playlist to merge into; set once created for new playlists.
       targetPlaylistId?: string
+      // Recorded before the create call so a resumed run can find the result.
+      creating?: boolean
       created?: boolean
       added?: number
       done?: boolean

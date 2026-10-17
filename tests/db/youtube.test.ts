@@ -200,3 +200,23 @@ it('stops at the next checkpoint when the sync is cancelled', async () => {
   expect(await run()).toEqual({})
   expect((await read()).error).toBe('Cancelled')
 })
+it('adopts a playlist created just before an interrupted run instead of duplicating it', async () => {
+  const { run, read, yt, titles, items } = await setup('full')
+  let crashed = false
+  // The create reaches YouTube, but the run dies before recording the new id.
+  const crashing = (async (input: any, init?: RequestInit) => {
+    const response = await yt.fetcher(input, init)
+    if (!crashed && init?.method === 'POST' && new URL(String(input)).pathname.endsWith('/playlists')) {
+      crashed = true
+      throw new Error('connection lost')
+    }
+    return response
+  }) as typeof fetch
+  await expect(run({ fetcher: crashing })).rejects.toThrow('connection lost')
+  expect((await read()).state).toBe('pending')
+  await run()
+  expect((await read()).state).toBe('succeeded')
+  expect(titles('A')).toEqual(['Chill', 'Gym', 'Mix', 'Podcasts'])
+  expect(titles('B')).toEqual(['Chill', 'Gym', 'Podcasts', 'mix'])
+  expect(items('B', 'Gym')).toEqual(['v3'])
+})

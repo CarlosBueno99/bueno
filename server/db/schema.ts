@@ -217,13 +217,22 @@ export const jobs = pgTable(
     ),
   ],
 )
-export const oauthStates = pgTable('oauth_states', {
-  hash: text('hash').primaryKey(),
-  userId: userId(),
-  sessionId: text('session_id').notNull(),
-  expiresAt: time('expires_at').notNull(),
-  verifier: text('verifier').notNull(),
-})
+export const oauthStates = pgTable(
+  'oauth_states',
+  {
+    hash: text('hash').primaryKey(),
+    // A state is only ever accepted by the callback of the provider that issued it.
+    provider: text('provider').$type<'spotify' | 'youtube'>().notNull(),
+    userId: userId(),
+    sessionId: text('session_id').notNull(),
+    expiresAt: time('expires_at').notNull(),
+    verifier: text('verifier').notNull(),
+  },
+  (t) => [
+    index('oauth_states_expiry').on(t.expiresAt),
+    check('oauth_state_provider', sql`${t.provider} in ('spotify','youtube')`),
+  ],
+)
 // Credentials live here encrypted; never add this table to the sync publication.
 export const youtubeAccounts = pgTable(
   'youtube_accounts',

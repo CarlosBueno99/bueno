@@ -29,6 +29,13 @@
       "when": 1792209600000,
       "tag": "0003_retire_electric",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792248053212,
+      "tag": "0004_oauth_state_provider",
+      "breakpoints": true
     }
   ]
 }
