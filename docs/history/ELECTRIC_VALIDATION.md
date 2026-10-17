@@ -2,10 +2,10 @@
 
 Historical Electric-era evidence below. The current application uses managed Neon
 Realtime only; the self-hosted sync resources are retired by the 2026-10-17
-release. See [current architecture and operations](NEON_REALTIME_IMPLEMENTATION.md).
+release. See [current architecture and operations](../NEON_REALTIME_IMPLEMENTATION.md).
 
 The preview moved to managed Neon Realtime on 2026-10-16. The
-[Neon Realtime specification and deployment evidence](NEON_REALTIME_IMPLEMENTATION.md)
+[Neon Realtime specification and deployment evidence](../NEON_REALTIME_IMPLEMENTATION.md)
 records 70 passing local tests, real live-query and browser tests, the successful
 preview deployment, and a final unchanged 1,285-row reconciliation. Electric's
 historical evidence below remains the tested rollback baseline.
@@ -16,11 +16,11 @@ roles were verified, 1,211 valid locations and 57 matches are live, and four
 invalid/deleted-user records remain encrypted in quarantine. The Railway preview
 now reads the original Neon target in maintenance mode, with provider jobs paused.
 Two additional read-only browser tests passed against actual exported game/artist
-data and the real owner's private reads. See [the real-data migration report](REAL_DATA_MIGRATION.md)
+data and the real owner's private reads. See [the real-data migration report](../REAL_DATA_MIGRATION.md)
 for exact counts, retention decisions, deployment IDs, and remaining cutover scope.
 
 Cloud rehearsal evidence was added on 2026-10-14 in
-[Railway preview and E2E results](RAILWAY_E2E.md): all three preview deployments
+[Railway preview and E2E results](../RAILWAY_E2E.md): all three preview deployments
 reached SUCCESS, six deployed scenarios passed with real Clerk/Neon/Electric,
 the scheduled worker recovered interrupted work, and Electric retained its
 shape handle and continued replication after a real Railway restart. Railway
@@ -54,7 +54,7 @@ Provider doubles verify token rotation, last-good Spotify/Steam snapshots, empty
 
 ## Release evidence still required
 
-Local checks establish repository behavior. They do not establish Neon replication settings/privileges, production connection limits, Clerk tenant configuration, a Vercel preview's route/poll behavior, live provider/S3 operations, actual source row counts and reviewed subjects, complete staging imports from the real export, Neon restore/resnapshot, monitoring delivery, or the staging/production observation windows. Follow [operations](NEON_ELECTRIC_OPERATIONS.md) and [cutover/recovery](NEON_ELECTRIC_CUTOVER.md) before enabling replacement writes.
+Local checks establish repository behavior. They do not establish Neon replication settings/privileges, production connection limits, Clerk tenant configuration, a Vercel preview's route/poll behavior, live provider/S3 operations, actual source row counts and reviewed subjects, complete staging imports from the real export, Neon restore/resnapshot, monitoring delivery, or the staging/production observation windows. Follow [operations](../OPERATIONS.md) and [cutover/recovery](../CUTOVER.md) before enabling replacement writes.
 
 The missing historical `app/demo.json` is resolved as an optional configured artifact: `/api/cs` returns a tested 404 when `DEMO_JSON_PATH` is absent. It is not represented as migrated demo data. Convex source and its development-only CLI remain for controlled legacy shutdown/recovery; active application modules have no Convex imports.
 

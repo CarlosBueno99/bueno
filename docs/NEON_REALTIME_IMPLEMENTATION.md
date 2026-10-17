@@ -11,7 +11,9 @@ The first release covers `me`, `dashboard`, `notes`, `settings`, `locations-self
 rows; shared serializers produce the same DTOs as REST. The browser sets query
 cache data directly from each materialized result rather than refetching REST on
 every change. Hono remains the write API. Existing optimistic note writes remain
-in place; live cache replacement waits while a note mutation is pending.
+in place; a live result that arrives while a note mutation is pending is deferred,
+and the latest one is applied as soon as the last write settles. (The query is
+disabled while live, so invalidating it would never refetch.)
 
 The YouTube screens retain their existing independent polling implementation;
 now-playing still polls Spotify because it is not a Postgres live query.
@@ -25,6 +27,16 @@ issuance during migration maintenance mode. Arbitrary SQL, columns, user IDs,
 and other URL query parameters are rejected. Capabilities have `private,
 no-store` response caching and stay in memory, never URLs or browser storage.
 
+Anonymous visitors can only obtain the public `dashboard` and `me` queries, which
+are identical for everyone. The server therefore shares one sealed capability per
+public resource and mints a new one only when less than 30 seconds remain (the
+SDK renews 10 seconds before expiry). Issuance is rate-limited per process: 120
+requests per minute per signed-in subject and 30 per minute per anonymous client
+address (`x-real-ip`, else the last `x-forwarded-for` hop). Excess requests get
+429 and the browser falls back to REST polling until the window resets. These
+bounds cap issuance cost; they are not a quota, and a holder of a valid
+capability can still open subscriptions until it expires.
+
 Every private query binds the verified Clerk subject and joins the current users
 table. Note access uses the current role's rank; location and admin queries also
 check current roles inside SQL. Public snapshots dynamically join the designated
@@ -36,7 +48,9 @@ connection flags and public settings values.
 
 Sealed queries are bearer credentials with a 60-second lifetime. An already
 issued capability can remain usable until expiry after a Clerk session is
-revoked; renewals recheck the session and fail closed. Database role changes
+revoked. Renewals recheck the session with Clerk and fail closed; an active result
+is reused for up to ten seconds so each tab's renewals do not all call Clerk, and
+an inactive result is never cached. Database role changes
 revoke rows live, independently of that lifetime. Sign-out closes the browser's
 socket and clears session-scoped cache; it cannot recall bytes already received.
 
@@ -195,3 +209,32 @@ Neon's URL and signing secret remain configured. Both updated deployed browser
 scenarios pass, including real-owner private capability issuance and the retired
 endpoint's 404. A final source reconciliation reports zero differences for all
 1,285 records. No production hostname or replacement-write fence was changed.
+
+## Review follow-ups — 2026-10-17
+
+A formal review of the branch led to these changes:
+
+- Live notes results that arrive during an optimistic write are deferred and
+  applied when the write settles, instead of being dropped until the next change.
+- Anonymous visitors share one public capability per resource; capability issuance
+  is rate-limited per subject and per anonymous address; Clerk session checks are
+  reused for up to ten seconds (active results only).
+- OAuth states carry their issuing provider (migration `0004_oauth_state_provider`
+  clears existing ten-minute states) and expired states are pruned.
+- A YouTube playlist created just before an interrupted run is adopted on resume
+  rather than duplicated.
+- The legacy GET CS2 job triggers return `Deprecation` and a successor link and log
+  each use; profile image URLs are capped at 4096 characters.
+- PostHog loads only after analytics consent and framework code is split into
+  long-cached vendor chunks. With production-like keys, the entry chunk dropped
+  from 973 kB (284 kB gzip) to 323 kB (84 kB gzip); the bundle-size warning is gone.
+- `pnpm realtime:soak` is the read-only beta soak and cold-start gate in
+  [the cutover runbook](CUTOVER.md#neon-realtime-gate). A short smoke run against
+  the Railway preview reached live in 1.3 s, renewed its capability twice, and had
+  no outages; the 48-hour staging run is still required before cutover.
+
+Validation: typecheck and production build pass; 75 ordinary tests pass, with the
+six externally configured integration tests skipped without credentials; all four
+local browser REST-fallback regressions pass. Migration `0004` has not yet been
+applied to the preview branches, and the real-Neon suites were not rerun because
+these changes do not alter live SQL.

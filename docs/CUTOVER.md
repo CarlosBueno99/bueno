@@ -29,9 +29,21 @@ on orphan relationships. Reconciliation must use the same policy as import.
 
 Import uses deterministic IDs, transactionally rewrites relationships, encrypts credentials/source archives with authenticated user/field binding, and records source/target hashes. Repeat the same named dataset safely. A newer full snapshot removes missing source IDs only from that dataset; conflicting existing target rows or unrelated content on a removed user block the transaction. Count/hash/ID-set and decrypted credential/archive reconciliation must yield no unexplained differences. After the final import, reconciliation is a cutover check; subsequent legitimate runtime writes naturally change hashes.
 
+## Neon Realtime gate
+
+`@neon/realtime` is a pinned beta (`0.1.1`), so live delivery is a hard release gate, not a follow-up. Run the read-only soak against the staging deployment with production-equivalent configuration:
+
+```sh
+SOAK_API_URL=https://<staging-host> SOAK_OUTPUT=/protected/realtime-soak.jsonl pnpm realtime:soak
+```
+
+It subscribes to the public dashboard exactly as an anonymous browser does, renews capabilities through the SDK's refresh controller, and reconnects after errors as the browser does. Every six hours it disconnects for ten minutes so compute can suspend, then measures time to the first live snapshot. It never writes data and never records capabilities. The default run is 48 hours and fails when any time-to-first-live exceeds 15 seconds, any outage exceeds 60 seconds, or capability refresh is exhausted (`SOAK_HOURS`, `SOAK_SEGMENT_HOURS`, `SOAK_IDLE_MINUTES`, `SOAK_MAX_COLD_START_MS` and `SOAK_MAX_OUTAGE_MS` tune it).
+
+The gate passes only when the process exits 0 and the report's final `soak_finished` line has `passed: true`; attach the report to the release evidence. The worker cron and other visitors can keep compute awake, so also record from the Neon console whether the branch actually suspended during the idle windows. A failure blocks cutover: REST fallback keeps pages usable but does not replace live delivery.
+
 ## Release window
 
-1. Complete two fresh staging imports (including interruption and final-snapshot deletion tests), actual realtime isolation/revocation/delete/restart tests, worker recovery, provider checks, route/subscription rehearsal, and backup restore/resnapshot. Agree measured downtime and RPO/RTO.
+1. Pass the Neon Realtime gate above. Complete two fresh staging imports (including interruption and final-snapshot deletion tests), actual realtime isolation/revocation/delete/restart tests, worker recovery, provider checks, route/subscription rehearsal, and backup restore/resnapshot. Agree measured downtime and RPO/RTO.
 2. Freeze every legacy backend writer, OAuth callback, location ingress, admin operation and cron; drain in-flight GC/archive work. The branch retains Convex source as recovery material, not as a second live writer. Before new writes open, disable/retire its deployed functions or deployment so old public URLs reject both reads and writes. Verify with old direct clients, particularly location endpoints. UI import removal alone is not retirement.
 3. Take the final consistent export, record the write fence, and run deterministic import/deletion reconciliation into the frozen target. Stop on any difference. Preserve source artifacts and mappings.
 4. Enable managed Neon Realtime on the finalized branch with the deployed browser origin and matching server-only signing configuration. Verify authorized/public snapshots and private isolation. Deploy the prepared API/frontend in maintenance mode; smoke-test identity, notes, locations, settings, jobs and provider snapshots. Take and verify a Neon backup.

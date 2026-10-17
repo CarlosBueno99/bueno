@@ -15,7 +15,7 @@ pnpm worker
 
 The client is at `http://127.0.0.1:5173`; Hono at `http://127.0.0.1:3000`. Set `FRONTEND_URL` to the actual client origin(s) and Clerk authorized parties. `DATABASE_URL` is the pooled API/worker query URL; `DATABASE_DIRECT_URL` is used for migrations and the worker's dedicated leadership connection. Secret values are server-only. `WORKER_ENABLED` defaults to false; enable it deliberately in the target environment.
 
-`pnpm build` builds artifacts without deploying anything. `pnpm start` serves API and built static assets; `pnpm start:worker` runs the standalone worker. `pnpm typecheck`, `pnpm test`, and `pnpm test:e2e` validate the migration. The ordinary browser suite exercises REST fallback with synthetic Clerk authentication; `pnpm test:e2e:neon` tests actual managed Neon live results on an isolated branch. Hosting and provider checks are separate release gates.
+`pnpm build` builds artifacts without deploying anything. `pnpm start` serves API and built static assets; `pnpm start:worker` runs the standalone worker. `pnpm typecheck`, `pnpm test`, and `pnpm test:e2e` validate the migration. `pnpm realtime:soak` is the read-only deployed soak and cold-start gate described in the cutover runbook. The ordinary browser suite exercises REST fallback with synthetic Clerk authentication; `pnpm test:e2e:neon` tests actual managed Neon live results on an isolated branch. Hosting and provider checks are separate release gates.
 
 ## Data and behavior
 
@@ -44,6 +44,15 @@ The Vercel frontend/API forwards Web Requests through its supported `fetch` expo
 
 ## Migration and operations
 
-Read [implementation decisions](docs/NEON_ELECTRIC_IMPLEMENTATION.md), [operations](docs/NEON_ELECTRIC_OPERATIONS.md), [cutover/recovery](docs/NEON_ELECTRIC_CUTOVER.md), [validation results](docs/NEON_ELECTRIC_VALIDATION.md). Source design: `.hermes/plans/2026-09-27_221858-neon-electric-migration.md`. S3 setup is documented in `docs/AWS_S3_SETUP.md`.
+Current documents:
+
+- [Neon Realtime architecture and evidence](docs/NEON_REALTIME_IMPLEMENTATION.md): the live-query design, authorization, limits, and deployment validation.
+- [Operations](docs/OPERATIONS.md): deployment, worker, monitoring, and recovery.
+- [Cutover and recovery runbook](docs/CUTOVER.md): release gates, including the realtime soak.
+- [Real data migration](docs/REAL_DATA_MIGRATION.md) and [Railway preview and E2E](docs/RAILWAY_E2E.md). S3 setup is in `docs/AWS_S3_SETUP.md`.
+
+The Electric-era [design](docs/history/ELECTRIC_IMPLEMENTATION.md) and [validation](docs/history/ELECTRIC_VALIDATION.md), and the original plan in `.hermes/plans/`, are historical records only.
+
+Release scope: this branch also introduces the independent YouTube playlist sync (`/youtube`, migration `0002_youtube_sync`). It shares no code path with the data migration, but its migration is already applied on the preview branches, so it ships with this release rather than separately; call it out on its own in release notes and smoke-test it independently.
 
 Code implementation does not perform production export, import, provisioning, deployment, or traffic switching. Before production: measure/reconcile a complete source export, rehearse two fresh staging imports and restore/resnapshot, verify realtime isolation and provider jobs on staging, freeze/drain every legacy writer, and disable old direct Convex endpoints. After new writes begin, recover by fixing forward or a verified Neon restore with explicit consent for acknowledged-write loss. Retain the encrypted migration mappings/archives through the data-retention period.

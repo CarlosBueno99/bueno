@@ -96,7 +96,7 @@ provider jobs are paused (`WORKER_ENABLED=false`) while the original live site
 still accepts writes. This is a reconciled point-in-time copy, not an ongoing
 Convex-to-Neon replication stream or a production hostname cutover. Before opening
 replacement writes, follow the writer fence, final export/reconciliation, legacy
-retirement, and traffic switch in [the cutover runbook](NEON_ELECTRIC_CUTOVER.md).
+retirement, and traffic switch in [the cutover runbook](CUTOVER.md).
 
 The original synthetic E2E suite now refuses to mutate fixtures or restart a
 service unless the deployed owner matches its synthetic fixture. Actual imported

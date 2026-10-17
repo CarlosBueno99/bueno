@@ -2,9 +2,9 @@
 
 Historical Electric-era evidence below. The current application uses managed Neon
 Realtime only; the self-hosted sync resources are retired by the 2026-10-17
-release. See [current architecture and operations](NEON_REALTIME_IMPLEMENTATION.md).
+release. See [current architecture and operations](../NEON_REALTIME_IMPLEMENTATION.md).
 
-Status: implemented on `implement/neon-electric-migration`, based on `53e85e1`. Local verification and remaining release gates are recorded in [the validation report](NEON_ELECTRIC_VALIDATION.md). Production cutover is a separate release step.
+Status: implemented on `implement/neon-electric-migration`, based on `53e85e1`. Local verification and remaining release gates are recorded in [the validation report](ELECTRIC_VALIDATION.md). Production cutover is a separate release step.
 
 ## Decisions and reasoning
 
