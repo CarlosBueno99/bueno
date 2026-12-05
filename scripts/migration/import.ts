@@ -32,6 +32,32 @@ export function expectedHash(row: Transformed) {
     disposition: row.disposition,
   })
 }
+// Group by supplied columns so a missing optional field keeps the same update
+// semantics as a single-row upsert. Bound parameters and payloads per request.
+async function upsertRows(
+  tx: any,
+  table: any,
+  primaryKey: string,
+  rows: Record<string, any>[],
+) {
+  const groups = new Map<string, Record<string, any>[]>()
+  for (const row of rows) {
+    const columns = Object.keys(row).filter(key => row[key] !== undefined).sort()
+    const shape = JSON.stringify(columns)
+    const group = groups.get(shape) ?? []
+    group.push(row)
+    groups.set(shape, group)
+  }
+  for (const [shape, values] of groups) {
+    const columns = JSON.parse(shape) as string[]
+    const set = Object.fromEntries(columns.map(key => [
+      key, sql`excluded.${sql.identifier(table[key].name)}`,
+    ]))
+    for (let offset = 0; offset < values.length; offset += 100)
+      await tx.insert(table).values(values.slice(offset, offset + 100))
+        .onConflictDoUpdate({ target: table[primaryKey], set })
+  }
+}
 export async function importSnapshot(
   db: Database,
   config: Config,
@@ -143,16 +169,34 @@ export async function importSnapshot(
           .delete(schema.migrationRows)
           .where(eq(schema.migrationRows.sourceKey, old.sourceKey))
       }
+    // Read ownership/collision evidence in bounded batches before writing.
+    // A long series of individual WAN queries can lose the transaction.
+    const targets = new Map<string, Map<string, any>>()
+    const liveRows = transformed.filter(row => row.targetTable && row.value)
+    for (const name of new Set(liveRows.map(row => row.targetTable!))) {
+      const table = tableFor(name), pk = pkFor(name)
+      const ids = liveRows.filter(row => row.targetTable === name).map(row => row.targetId!)
+      const found = new Map<string, any>()
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        const rows = await tx.select().from(table).where(inArray(table[pk], ids.slice(offset, offset + 100)))
+        for (const row of rows) found.set(row[pk], row)
+      }
+      targets.set(name, found)
+    }
+    const subjects = new Map<string, typeof schema.users.$inferSelect>()
+    const clerkIds = liveRows.filter(row => row.targetTable === 'users').map(row => row.value!.clerkUserId)
+    for (let offset = 0; offset < clerkIds.length; offset += 100) {
+      const rows = await tx.select().from(schema.users)
+        .where(inArray(schema.users.clerkUserId, clerkIds.slice(offset, offset + 100)))
+      for (const row of rows) subjects.set(row.clerkUserId, row)
+    }
+    const valuesByTable = new Map<string, Record<string, any>[]>()
+    const credentialRows: Record<string, any>[] = []
+    const records: Record<string, any>[] = []
     for (const row of transformed) {
       const sourceKey = `${dataset}:${row.sourceTable}:${row.sourceId}`
       if (row.targetTable && row.value) {
-        const table = tableFor(row.targetTable),
-          pk = pkFor(row.targetTable)
-        const [target] = await tx
-          .select()
-          .from(table)
-          .where(eq(table[pk], row.targetId!))
-          .limit(1)
+        const target = targets.get(row.targetTable)?.get(row.targetId!)
         const ownership = allMappings.find(
           (m) =>
             m.sourceTable === row.sourceTable && m.targetId === row.targetId,
@@ -162,19 +206,15 @@ export async function importSnapshot(
             'Target row collision or unreviewed existing target data',
           )
         if (row.targetTable === 'users') {
-          const [subject] = await tx
-            .select()
-            .from(schema.users)
-            .where(eq(schema.users.clerkUserId, row.value.clerkUserId))
+          const subject = subjects.get(row.value.clerkUserId)
           if (subject && subject.id !== row.targetId)
             throw new Error(
               'Existing Clerk identity conflicts with deterministic mapping',
             )
         }
-        await tx
-          .insert(table)
-          .values(row.value)
-          .onConflictDoUpdate({ target: table[pk], set: row.value })
+        const values = valuesByTable.get(row.targetTable) ?? []
+        values.push(row.value)
+        valuesByTable.set(row.targetTable, values)
         if (row.targetTable === 'settings') {
           const secrets = Object.fromEntries(
             Object.entries(row.secrets!).map(([field, value]) => [
@@ -190,13 +230,7 @@ export async function importSnapshot(
                   ),
             ]),
           )
-          await tx
-            .insert(schema.credentials)
-            .values({ userId: row.targetId!, ...secrets })
-            .onConflictDoUpdate({
-              target: schema.credentials.userId,
-              set: secrets,
-            })
+          credentialRows.push({ userId: row.targetId!, ...secrets })
         }
       }
       const record = {
@@ -216,11 +250,13 @@ export async function importSnapshot(
         transformedHash: expectedHash(row),
         disposition: row.disposition,
       }
-      await tx.insert(schema.migrationRows).values(record).onConflictDoUpdate({
-        target: schema.migrationRows.sourceKey,
-        set: record,
-      })
+      records.push(record)
     }
+    // Parents must exist before their children, even across shape groups.
+    for (const name of ['users', 'settings', 'steam', 'spotify', 'notes', 'locations', 'matches'])
+      await upsertRows(tx, tableFor(name), pkFor(name), valuesByTable.get(name) ?? [])
+    await upsertRows(tx, schema.credentials, 'userId', credentialRows)
+    await upsertRows(tx, schema.migrationRows, 'sourceKey', records)
   })
   return {
     rows: transformed.length,

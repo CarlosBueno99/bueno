@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { fixture, testConfig } from '../fixtures'
-import { sourceTables } from '../../scripts/migration/transform'
+import { sourceTables, deterministicId } from '../../scripts/migration/transform'
 import {
   importSnapshot,
   reconcileSnapshot,
@@ -196,4 +196,28 @@ it('rolls back the entire import on conflict', async () => {
   ).rejects.toThrow()
   expect(await f.db.select().from(migrationRows)).toEqual([])
   expect(await f.db.select().from(notes)).toEqual([])
+})
+it('reconciles multiple write batches and rejects a late unowned target without partial updates', async () => {
+  const input = { ...snapshot(), locations: Array.from({ length: 205 }, (_, i) => ({
+    _id: 'bulk-' + i, _creationTime: i, userId: 'legacy',
+    url: 'https://maps.apple.com', latitude: i % 90, longitude: i % 180,
+    insertedDate: '1970-01-01T00:00:00.000Z', displayName: 'Point ' + i,
+    ...(i % 2 === 0 ? { altitude: 0 } : {}),
+  })) }
+  await importSnapshot(f.db, testConfig, 'test', input, identities, 'user_import_owner')
+  input.locations[204].displayName = 'Updated in final batch'
+  await importSnapshot(f.db, testConfig, 'test', input, identities, 'user_import_owner')
+  expect((await reconcileSnapshot(f.db, testConfig, 'test', input, identities, 'user_import_owner')).ok).toBe(true)
+  expect(await f.db.select().from(locations)).toHaveLength(205)
+  await f.db.insert(locations).values({
+    id: deterministicId('locations', 'collision'), userId: f.owner.id,
+    url: 'https://maps.apple.com', latitude: 0, longitude: 0,
+    insertedDate: new Date(0), displayName: 'Unrelated runtime point',
+  })
+  input.locations.push({ ...input.locations[204], _id: 'collision' })
+  input.privateNotes[0].content = 'Must not be applied'
+  await expect(importSnapshot(f.db, testConfig, 'test', input, identities, 'user_import_owner'))
+    .rejects.toThrow('Target row collision')
+  expect((await f.db.select().from(notes))[0].content).toBe('Retained')
+  expect(await f.db.select().from(locations)).toHaveLength(206)
 })
