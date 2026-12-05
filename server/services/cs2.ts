@@ -117,6 +117,7 @@ export async function runCs2(
       and(
         eq(matches.userId, userId),
         isNull(matches.s3ObjectKey),
+        config.cs2ArchiveEnabled ? undefined : isNull(matches.demoUrl),
         shareCode
           ? eq(matches.shareCode, shareCode)
           : // Demos that came back missing are retried daily for a month, then
@@ -183,6 +184,9 @@ export async function runCs2(
           ...result?.playerStats,
         }
         await db.update(matches).set(metadata).where(eq(matches.id, match.id))
+        // Keep discovery and enrichment usable without optional S3 storage.
+        // Pending archives can be picked up after storage is enabled later.
+        if (!config.cs2ArchiveEnabled) continue
         try {
           const key = await (adapters.archive ?? archiveDemo)(
             match.steamId,

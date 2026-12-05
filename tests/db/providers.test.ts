@@ -215,6 +215,26 @@ it('retains each match’s Steam identity and does not overwrite a concurrent cu
     edited,
   )
 })
+it('enriches matches without calling S3 when archival is disabled and resumes later', async () => {
+  const shareCode = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE'
+  await saveSettings(f.db, testConfig, f.owner.id, {
+    steamApiKey: 'key', steamId: '76561198000000000',
+  })
+  let archiveCalls = 0
+  const adapters = {
+    enrich: async () => [{ shareCode, demoUrl: 'http://replay123.valve.net/730/1.dem.bz2', matchId: '123' }],
+    archive: async () => { archiveCalls++; return 's3://bucket/replay.dem.bz2' },
+  }
+  await expect(runCs2(f.db, { ...testConfig, cs2ArchiveEnabled: false }, f.owner.id, shareCode, adapters))
+    .resolves.toMatchObject({ archived: 0, processed: 1 })
+  expect(archiveCalls).toBe(0)
+  expect((await f.db.select().from(matches))[0]).toMatchObject({
+    matchId: '123', demoUrlStatus: 'available', archiveStatus: 'pending', s3ObjectKey: null,
+  })
+  await runCs2(f.db, testConfig, f.owner.id, shareCode, adapters)
+  expect(archiveCalls).toBe(1)
+  expect((await f.db.select().from(matches))[0].archiveStatus).toBe('archived')
+})
 it('targets a manual share code and recovers saved archive work without requiring GC again', async () => {
   const requested = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
     old = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-FFFFF',

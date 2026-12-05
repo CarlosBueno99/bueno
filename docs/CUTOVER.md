@@ -31,6 +31,12 @@ Import uses deterministic IDs, transactionally rewrites relationships, encrypts 
 
 ## Neon Realtime gate
 
+Release decision, 2026-12-05: the owner explicitly authorized proceeding after
+backup/recovery, reconciliation, and live browser checks without waiting for the
+48-hour observation below. This exception applies to this cutover only. S3 demo
+archiving is deferred (`CS2_ARCHIVE_ENABLED=false`); AWS credentials are not a
+release dependency. Apply migration `0004` during the cutover window.
+
 `@neon/realtime` is a pinned beta (`0.1.1`), so live delivery is a hard release gate, not a follow-up. Run the read-only soak against the staging deployment with production-equivalent configuration:
 
 ```sh

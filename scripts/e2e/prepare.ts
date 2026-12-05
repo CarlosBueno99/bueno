@@ -38,6 +38,7 @@ async function main() {
       origins: ['https://web-production-10186.up.railway.app'],
       credentialKeys: keys, credentialKeyVersion: 'v1',
       locationApiKey: randomBytes(32).toString('hex'), maintenance: false,
+      cs2ArchiveEnabled: false,
     }
     const input = Object.fromEntries(sourceTables.map(t => [t, []])) as unknown as Snapshot
     const identities: IdentityMap = {}

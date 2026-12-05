@@ -19,6 +19,7 @@ export const testConfig: Config = {
   googleClientId: 'synthetic-google-client',
   googleClientSecret: 'synthetic-google-secret',
   youtubeRedirectUri: 'http://localhost:3000/api/youtube-callback',
+  cs2ArchiveEnabled: true,
   maintenance: false,
 }
 export async function fixture(

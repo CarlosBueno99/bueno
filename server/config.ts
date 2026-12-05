@@ -15,6 +15,7 @@ export interface Config {
   googleClientId?: string
   googleClientSecret?: string
   youtubeRedirectUri?: string
+  cs2ArchiveEnabled: boolean
   maintenance: boolean
   demoJsonPath?: string
 }
@@ -46,6 +47,7 @@ export function readConfig(): Config {
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
     youtubeRedirectUri: process.env.YOUTUBE_REDIRECT_URI,
+    cs2ArchiveEnabled: process.env.CS2_ARCHIVE_ENABLED === 'true',
     maintenance: process.env.MAINTENANCE_MODE === 'true',
     demoJsonPath: process.env.DEMO_JSON_PATH,
   }

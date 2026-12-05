@@ -126,6 +126,8 @@ export function registerCsRoutes(app: App, deps: Dependencies) {
     if (deps.config.maintenance)
       throw new HTTPException(503, { message: 'Maintenance in progress' })
     requireAdmin(c)
+    if (!deps.config.cs2ArchiveEnabled)
+      throw new HTTPException(503, { message: 'Demo archiving is not configured' })
     const data = z
         .object({ shareCode: codeSchema.optional() })
         .strict()
