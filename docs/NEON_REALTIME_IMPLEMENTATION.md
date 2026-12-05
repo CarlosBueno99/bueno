@@ -238,3 +238,75 @@ six externally configured integration tests skipped without credentials; all fou
 local browser REST-fallback regressions pass. Migration `0004` has not yet been
 applied to the preview branches, and the real-Neon suites were not rerun because
 these changes do not alter live SQL.
+
+## Production cutover — 2026-12-05
+
+https://carlosbueno.xyz now serves the migrated Hono application and Neon data
+from the existing Railway production project, `4a522523-97fb-430f-ac23-f8edcb717bee`.
+Its domain and port 8080 were retained. Production web and worker track
+`implement/neon-electric-migration`; `main` has not been merged. The separate
+preview remains in maintenance mode with its worker disabled.
+
+Convex deployment `hip-malamute-511` was paused at 17:09:05 UTC. A direct query
+that previously succeeded then returned a server error. Its jobs and old direct
+functions remain paused; do not resume them as a second writer. The final source
+export SHA-256 is
+`a52f1d989df2f6d90241312246e8a55108295330be8d63c24d378ff41525e144`.
+Migration `0004_oauth_state_provider` was applied during this window, followed by
+the final import. At 17:10:48 UTC reconciliation reported zero differences for
+all **1,285 records**: 1,276 live transformations, five merged permissions, and
+four encrypted archive-only records. All five Clerk identities and original roles
+were reverified. The retained archives were retrieved successfully. Steam and
+Spotify snapshots changed legitimately after the production worker started.
+
+The original importer performed individual WAN reads and writes for every row;
+a staging transaction lost its connection before production was changed. Commit
+`b9bbd65` batches collision evidence and upserts in groups of 100, preserves
+supplied-column semantics, writes parents first, and retains the transaction,
+ownership guards, encrypted originals, and full reconciliation. A regression
+covers updates across multiple batches and rollback on an unowned target in the
+last batch. Two fresh imports after resetting the isolated rehearsal branch
+reconciled all 1,285 rows in 30.4 s and 27.5 s, recovered four retained records,
+and a further repeated import also reconciled without differences.
+
+### Recovery evidence
+
+- Manual Neon snapshot: `snap-spring-hall-b76zqv5l`, taken before cutover.
+- A PostgreSQL custom dump was restored into an isolated branch. Counts and
+  hashes matched all 14 application tables, including the migration journal.
+- A second full dump of the final imported database was saved before writes
+  opened; SHA-256:
+  `021cfc3fdc433b6ea05b0708f0e775f6e6b5aaf7d842c1e580f850adee87bf49`.
+- Source exports, verified mappings, keyrings, database dumps, and detailed audit
+  evidence are retained outside Git in a mode-0700 directory with mode-0600
+  sensitive files. No secrets or precise locations are included here.
+- Neon reported a six-hour PITR history. Project limits prevented another root
+  branch for snapshot restoration and a second saved cloud snapshot. Recovery
+  was therefore tested with the dump on the isolated branch; the existing cloud
+  snapshot was retained. The rehearsal branch expires on December 12.
+
+### Deployments and live validation
+
+The cutover's web deployments reached SUCCESS:
+`f4f7eba9-759c-4c10-a51d-40bbc7c53674` in maintenance mode, followed by
+`ce0aa502-bcb1-4437-8453-9211dc8e0162` with writes open. Worker deployment
+`c3596318-7841-4084-b641-92fd8b6cd03e` reached SUCCESS with processing enabled.
+The five-minute cron's first Spotify and Steam jobs both succeeded on their first
+attempt, completing at 17:20:44 and 17:20:45 UTC. No preview worker was enabled.
+
+Validation passed: typecheck, build, 77 ordinary tests, four local browser
+regressions, four real Postgres tests, two actual Neon integration scenarios, and
+the real-Neon two-tab browser scenario. Both read-only migration browser scenarios
+passed against the production hostname and final export. A real-owner production
+check then created and deleted a temporary note across tabs, delivered a controlled
+SQL title update without a REST refetch, verified the location owner guard and
+Spotify OAuth state/callback configuration, and confirmed the disabled archive
+endpoint. The note, OAuth state, and test session were cleaned up.
+
+The owner explicitly authorized proceeding after backup/recovery, reconciliation,
+and live checks without the original 48-hour wait. This release does not claim
+that observation window passed. S3 archival is deferred with
+`CS2_ARCHIVE_ENABLED=false`; match discovery/enrichment can run without uploads.
+Existing S3 references remain intact. Enable the flag on both API and worker when
+the worker's AWS credentials and `CS2_DEMOS_S3_PATH` are configured. YouTube has no
+connected accounts or Google OAuth configuration in this release.

@@ -1,5 +1,10 @@
 # Real Convex data import — 2026-10-15
 
+Production update, 2026-12-05: a final export was taken after pausing Convex,
+imported, and reconciled with zero differences across all 1,285 source records.
+Production traffic now uses Hono and Neon. The October preview-only status below
+is historical; see the [production cutover evidence](NEON_REALTIME_IMPLEMENTATION.md#production-cutover--2026-12-05).
+
 Realtime transport update, 2026-10-16: the same imported database now serves
 managed Neon live queries. Read-only browser tests still pass and all 1,285 source
 records reconcile unchanged. See [the Neon Realtime implementation](NEON_REALTIME_IMPLEMENTATION.md).
