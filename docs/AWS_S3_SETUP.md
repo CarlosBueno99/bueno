@@ -1,4 +1,46 @@
-# AWS S3 Setup for CS2 Demo Archiving
+# CS2 replay storage
+
+## Production: Neon discovery and an external R2 downloader
+
+The production bucket is `bueno-cs2-demos`, private, R2 Standard, with the
+Eastern North America (`enam`) location hint. Its S3 endpoint is
+`https://f5266874990eaae1cba432834e445482.r2.cloudflarestorage.com`; S3 clients
+use region `auto`. R2 upload credentials are not configured on the app worker.
+
+The Railway worker wakes every five minutes and schedules CS2 discovery every
+30 minutes. Keep `CS2_ARCHIVE_ENABLED=false` on both the API and worker:
+the worker discovers matches and writes Valve download links to Neon, while
+the external Python process downloads the replay files and uploads them to R2.
+
+The match-history authentication token is stored encrypted in Neon. Discovery
+uses the saved cursor, or the latest owned match for the same Steam account
+when there is no cursor. Steam can reject an old starting share code with HTTP
+412; replace it with a recent match share code in the website's CS2 settings.
+The Game Coordinator also requires valid worker `STEAM_USERNAME` and
+`STEAM_PASSWORD` credentials to obtain demo URLs.
+
+The Python downloader can select its work with:
+
+```sql
+SELECT id, steam_id, share_code, demo_url
+FROM public.cs2_matches
+WHERE demo_url_status = 'available'
+  AND demo_url IS NOT NULL
+  AND s3_object_key IS NULL
+ORDER BY coalesce(match_time, fetched_at) DESC;
+```
+
+Valve replay URLs expire. Check download success rather than assuming an old
+`available` status means the file is still retrievable. Use the stable R2 object
+key `<steam_id>/<share_code>.dem.bz2`. After a successful upload, record its
+`s3://bueno-cs2-demos/<key>` URI in `s3_object_key`, set `archive_status` to
+`archived`, set `archive_last_attempt_at`, and clear `archive_error`. This keeps
+repeated runs idempotent. Do not mark a row archived before its upload succeeds.
+
+The AWS-specific setup below remains an alternative for the app's optional
+built-in uploader; it is not required for the external R2 workflow.
+
+## Optional AWS S3 Setup for CS2 Demo Archiving
 
 This guide walks you through creating AWS credentials and an S3 bucket for storing CS2 demo files.
 

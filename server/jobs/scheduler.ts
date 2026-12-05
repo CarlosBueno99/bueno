@@ -27,7 +27,6 @@ export async function scheduleDueJobs(
       and(
         eq(websiteSettings.hasShareCodeAuthToken, true),
         isNotNull(websiteSettings.steamId),
-        isNotNull(websiteSettings.lastShareCode),
       ),
     )
   for (const target of targets)

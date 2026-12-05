@@ -12,11 +12,13 @@ import {
 } from '../../server/services/spotify'
 import { refreshSteam } from '../../server/services/steam'
 import { runCs2 } from '../../server/services/cs2'
+import { scheduleDueJobs } from '../../server/jobs/scheduler'
 import {
   spotifyData,
   steamData,
   matches,
   websiteSettings,
+  jobs,
 } from '../../server/db/schema'
 let f: Awaited<ReturnType<typeof fixture>>
 beforeEach(async () => {
@@ -234,6 +236,84 @@ it('enriches matches without calling S3 when archival is disabled and resumes la
   await runCs2(f.db, testConfig, f.owner.id, shareCode, adapters)
   expect(archiveCalls).toBe(1)
   expect((await f.db.select().from(matches))[0].archiveStatus).toBe('archived')
+})
+it('schedules imported match history without a manual cursor and publishes download URLs without storage', async () => {
+  const steamId = '76561198000000000',
+    previous = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
+    next = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-FFFFF',
+    unrelated = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-GGGGG'
+  const config = { ...testConfig, cs2ArchiveEnabled: false }
+  await saveSettings(f.db, config, f.owner.id, {
+    steamApiKey: 'key', steamId, shareCodeAuthToken: 'auth',
+  })
+  await f.db.insert(matches).values([
+    { userId: f.owner.id, steamId, shareCode: previous, fetchedAt: new Date(0), matchTime: new Date(1000) },
+    // A later import timestamp must not win over the actual match time.
+    { userId: f.owner.id, steamId, shareCode: unrelated, fetchedAt: new Date(2000), matchTime: new Date(0) },
+    { userId: f.editor.id, steamId, shareCode: unrelated, fetchedAt: new Date(3000) },
+    { userId: f.owner.id, steamId: '76561198000000001', shareCode: 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-HHHHH', fetchedAt: new Date(4000) },
+  ])
+  await scheduleDueJobs(f.db, config, 0)
+  const [job] = await f.db.select().from(jobs).where(eq(jobs.kind, 'cs2'))
+  expect(job?.userId).toBe(f.owner.id)
+  const cursors: string[] = []
+  await runCs2(f.db, config, job.userId, undefined, {
+    fetcher: (async (url) => {
+      cursors.push(new URL(String(url)).searchParams.get('knowncode')!)
+      return json({ result: { nextcode: cursors.length === 1 ? next : 'n/a' } })
+    }) as typeof fetch,
+    enrich: async (codes) => codes.map((shareCode) => ({
+      shareCode, demoUrl: 'http://replay123.valve.net/730/1.dem.bz2',
+    })),
+    archive: async () => { throw new Error('External Python downloader owns storage') },
+  })
+  expect(cursors).toEqual([previous, next])
+  const [row] = await f.db.select().from(matches).where(eq(matches.shareCode, next))
+  expect(row).toMatchObject({ demoUrl: 'http://replay123.valve.net/730/1.dem.bz2', demoUrlStatus: 'available', archiveStatus: 'pending', s3ObjectKey: null })
+  expect((await f.db.select().from(websiteSettings))[0].lastShareCode).toBe(next)
+})
+it('requires a matching owned history cursor and preserves an edit while seeding it', async () => {
+  const steamId = '76561198000000000',
+    previous = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
+    next = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-FFFFF',
+    edited = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-GGGGG'
+  await saveSettings(f.db, testConfig, f.owner.id, {
+    steamApiKey: 'key', steamId, shareCodeAuthToken: 'auth',
+  })
+  await f.db.insert(matches).values([
+    { userId: f.editor.id, steamId, shareCode: previous, fetchedAt: new Date() },
+    { userId: f.owner.id, steamId: '76561198000000001', shareCode: 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-HHHHH', fetchedAt: new Date() },
+  ])
+  await expect(runCs2(f.db, testConfig, f.owner.id)).rejects.toThrow('starting share code')
+  await f.db.insert(matches).values({ userId: f.owner.id, steamId, shareCode: previous, fetchedAt: new Date() })
+  let calls = 0
+  await runCs2(f.db, { ...testConfig, cs2ArchiveEnabled: false }, f.owner.id, undefined, {
+    fetcher: (async () => {
+      if (++calls === 1) {
+        await saveSettings(f.db, testConfig, f.owner.id, { lastShareCode: edited })
+        return json({ result: { nextcode: next } })
+      }
+      return json({ result: { nextcode: 'n/a' } })
+    }) as typeof fetch,
+    enrich: async () => [],
+  })
+  expect((await f.db.select().from(websiteSettings))[0].lastShareCode).toBe(edited)
+})
+it('reports stale discovery inputs before logging in to the coordinator', async () => {
+  await saveSettings(f.db, testConfig, f.owner.id, {
+    steamApiKey: 'key', steamId: '76561198000000000', shareCodeAuthToken: 'auth',
+    lastShareCode: 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
+  })
+  await f.db.insert(matches).values({
+    userId: f.owner.id, steamId: '76561198000000000',
+    shareCode: 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE', fetchedAt: new Date(),
+  })
+  for (const [status, message] of [[412, 'recent share code'], [403, 'authentication code was rejected']] as const) {
+    await expect(runCs2(f.db, testConfig, f.owner.id, undefined, {
+      fetcher: (async () => json({}, status)) as typeof fetch,
+      enrich: async () => { throw new Error('Coordinator should not be contacted') },
+    })).rejects.toThrow(message)
+  }
 })
 it('targets a manual share code and recovers saved archive work without requiring GC again', async () => {
   const requested = 'CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',

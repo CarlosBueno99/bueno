@@ -1,4 +1,4 @@
-import { and, eq, isNull, asc, sql, or, lt, gt } from 'drizzle-orm'
+import { and, eq, isNull, asc, desc, sql, or, lt, gt } from 'drizzle-orm'
 import type { Database } from '../db/client'
 import type { Config } from '../config'
 import { matches, websiteSettings } from '../db/schema'
@@ -36,6 +36,14 @@ export async function discoverCodes(
         url.searchParams.set(k, v)
       const response = await providerFetch(url, undefined, fetcher)
       if (response.status === 202) break
+      if (response.status === 412) {
+        error = 'Steam match discovery needs a recent share code; update CS2 settings'
+        break
+      }
+      if (response.status === 403) {
+        error = 'Steam match discovery authentication code was rejected; update CS2 settings'
+        break
+      }
       if (!response.ok)
         throw new UpstreamError('Steam match discovery', response.status)
       const data = await response.json(),
@@ -73,17 +81,35 @@ export async function runCs2(
   if (shareCode) codes = [shareCode]
   else {
     const token = await readCredential(db, config, userId, 'shareCodeAuthToken')
-    if (!token || !settings.lastShareCode)
+    let cursor = settings.lastShareCode
+    if (!cursor) {
+      // Existing accounts can resume from their imported match history.
+      // Never borrow a cursor from another owner or a previous Steam account.
+      const [latest] = await db
+        .select({ shareCode: matches.shareCode })
+        .from(matches)
+        .where(and(eq(matches.userId, userId), eq(matches.steamId, steamId)))
+        .orderBy(
+          desc(sql`coalesce(${matches.matchTime}, ${matches.fetchedAt})`),
+          desc(matches.fetchedAt),
+          desc(matches.id),
+        )
+        .limit(1)
+      cursor = latest?.shareCode
+    }
+    if (!token || !cursor)
       throw new Error('CS2 token and starting share code are required')
     const found = await discoverCodes(
       steamId,
       token,
       key,
-      settings.lastShareCode,
+      cursor,
       adapters.fetcher,
     )
     codes = found.codes
     discoveryError = found.error
+    // Invalid discovery inputs need an edit, not a coordinator login or upload.
+    if (discoveryError && !codes.length) throw new Error(discoveryError)
   }
   await db.transaction(async (tx) => {
     for (const code of codes)
@@ -105,7 +131,9 @@ export async function runCs2(
         .where(
           and(
             eq(websiteSettings.userId, userId),
-            eq(websiteSettings.lastShareCode, settings.lastShareCode!),
+            settings.lastShareCode
+              ? eq(websiteSettings.lastShareCode, settings.lastShareCode)
+              : isNull(websiteSettings.lastShareCode),
             eq(websiteSettings.steamId, settings.steamId!),
           ),
         )
