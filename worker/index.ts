@@ -1,8 +1,15 @@
+import { writeSync } from 'node:fs'
 import { Client } from 'pg'
 import { createDatabase } from '../server/db/client'
 import { readConfig } from '../server/config'
 import { handleJob } from '../server/jobs/handlers'
 import { runBatch } from './batch'
+
+const workerFailure = (error: unknown) => JSON.stringify({
+  event: 'worker_failed',
+  name: error instanceof Error ? error.name : 'Error',
+})
+
 async function main() {
   const once = process.env.WORKER_MODE === 'once'
   if (process.env.WORKER_MODE && !['once', 'continuous'].includes(process.env.WORKER_MODE))
@@ -24,19 +31,34 @@ async function main() {
     keepAlive: true,
     connectionTimeoutMillis: 5000,
   })
-  leader.on('error', () => {
-    console.error(JSON.stringify({ event: 'worker_lock_connection_lost' }))
-    process.exit(1)
-  })
+  let acquired = false
   let expectedEnd = false
+  let batchFailure: string | undefined
+  const onLockConnectionLost = () => {
+    // Don't drain an in-flight job without leadership. A later run will
+    // recover persisted work after acquiring the lock itself.
+    const yieldToNextRun = once && acquired && batchFailure === undefined
+    try {
+      if (batchFailure !== undefined) writeSync(2, `${batchFailure}\n`)
+      writeSync(2, `${JSON.stringify({
+        event: 'worker_lock_connection_lost',
+        outcome: yieldToNextRun ? 'yielded_lock' : 'failed',
+        level: yieldToNextRun ? 'warn' : 'error',
+      })}\n`)
+    } finally {
+      process.exit(yieldToNextRun ? 0 : 1)
+    }
+  }
+  leader.on('error', onLockConnectionLost)
   leader.on('end', () => {
-    if (!expectedEnd) process.exit(1)
+    if (!expectedEnd) onLockConnectionLost()
   })
   await leader.connect()
   const result = await leader.query(
     'select pg_try_advisory_lock(984103) as acquired',
   )
-  if (!result.rows[0].acquired) {
+  acquired = result.rows[0].acquired
+  if (!acquired) {
     expectedEnd = true
     await leader.end()
     await pool.end()
@@ -74,6 +96,9 @@ async function main() {
       if (once) break
       await new Promise((r) => setTimeout(r, 1000))
     }
+  } catch (error) {
+    batchFailure = workerFailure(error)
+    throw error
   } finally {
     clearTimeout(deadlineTimer)
     await leader.query('select pg_advisory_unlock(984103)')
@@ -83,11 +108,6 @@ async function main() {
   }
 }
 main().catch((error) => {
-  console.error(
-    JSON.stringify({
-      event: 'worker_failed',
-      name: error instanceof Error ? error.name : 'Error',
-    }),
-  )
+  console.error(workerFailure(error))
   process.exitCode = 1
 })
